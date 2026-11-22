@@ -2,8 +2,9 @@ import type { EffectiveFingerprint } from './seed'
 
 /**
  * Script chạy đầu mỗi document (Page.addScriptToEvaluateOnNewDocument), trước mọi script của trang.
- * Chỉ ghi đè phần CDP không làm được: deviceMemory, screen, devicePixelRatio, WebGL vendor/renderer,
- * nhiễu canvas/audio ổn định, mediaDevices, WebRTC disable.
+ * Chỉ ghi đè phần CDP không làm được: deviceMemory, screen + orientation, devicePixelRatio,
+ * WebGL vendor/renderer, WebGPU adapter, nhiễu canvas/audio ổn định, mediaDevices, giọng đọc
+ * (SpeechSynthesis), WebRTC (disable hoặc lọc IP nội bộ).
  *
  * Nguyên tắc:
  * - Không tải gì từ mạng, không dùng Math.random: nhiễu tất định theo seed + nội dung.
@@ -31,6 +32,8 @@ export function buildPageScript(fp: EffectiveFingerprint): string {
     mics: s.mediaDevices.mics,
     webrtc: s.webrtc,
     doNotTrack: s.doNotTrack ?? null,
+    voices: voicesFor(s.os, fp.language),
+    webgpu: webgpuFor(s.webgl),
     uaData: uaDataConfig(fp)
   }
   return `(() => {
@@ -61,6 +64,60 @@ if (typeof WorkerNavigator !== 'undefined') {
 }
 ${UA_DATA}
 })();`
+}
+
+type Voice = { name: string; lang: string; default: boolean; localService: boolean; voiceURI: string }
+
+/**
+ * Danh sách giọng đọc chuẩn theo hệ điều hành, giấu giọng thật của máy (giọng cài thêm lộ
+ * ngôn ngữ/locale thật). Giữ bộ giọng tiêu biểu để khớp OS mà profile khai báo.
+ */
+function voicesFor(os: 'windows' | 'macos', language: string): Voice[] {
+  const v = (name: string, lang: string, def = false): Voice => ({ name, lang, default: def, localService: true, voiceURI: name })
+  if (os === 'macos') {
+    return [
+      v('Samantha', 'en-US', true),
+      v('Alex', 'en-US'),
+      v('Daniel', 'en-GB'),
+      v('Karen', 'en-AU'),
+      v('Moira', 'en-IE')
+    ]
+  }
+  const list: Voice[] = [
+    v('Microsoft David - English (United States)', 'en-US', true),
+    v('Microsoft Zira - English (United States)', 'en-US'),
+    v('Microsoft Mark - English (United States)', 'en-US')
+  ]
+  // Thêm giọng theo ngôn ngữ profile nếu khác tiếng Anh (một giọng Microsoft tiêu biểu).
+  const base = (language || 'en-US').split('-')[0]
+  const extra: Record<string, Voice> = {
+    vi: v('Microsoft An - Vietnamese (Vietnam)', 'vi-VN'),
+    ja: v('Microsoft Nanami - Japanese (Japan)', 'ja-JP'),
+    ko: v('Microsoft SunHi - Korean (Korea)', 'ko-KR'),
+    zh: v('Microsoft Huihui - Chinese (Simplified, PRC)', 'zh-CN'),
+    de: v('Microsoft Katja - German (Germany)', 'de-DE'),
+    fr: v('Microsoft Denise - French (France)', 'fr-FR'),
+    es: v('Microsoft Elvira - Spanish (Spain)', 'es-ES'),
+    pt: v('Microsoft Francisca - Portuguese (Brazil)', 'pt-BR'),
+    ru: v('Microsoft Svetlana - Russian (Russia)', 'ru-RU'),
+    th: v('Microsoft Premwadee - Thai (Thailand)', 'th-TH')
+  }
+  if (extra[base]) list.push(extra[base])
+  return list
+}
+
+/** Thông tin adapter WebGPU khớp họ GPU của WebGL (giấu GPU thật, tránh lệch với WebGL). */
+function webgpuFor(webgl: { vendor: string; renderer: string }): { vendor: string; architecture: string; device: string; description: string } {
+  const s = `${webgl.vendor} ${webgl.renderer}`.toLowerCase()
+  const vendor = s.includes('nvidia')
+    ? 'nvidia'
+    : s.includes('amd') || s.includes('radeon')
+      ? 'amd'
+      : s.includes('apple')
+        ? 'apple'
+        : 'intel'
+  // architecture/device/description để trống như Chrome khi chưa bật origin trial (tránh đoán sai).
+  return { vendor, architecture: '', device: '', description: '' }
 }
 
 /**
@@ -160,6 +217,11 @@ getter(Screen.prototype, 'pixelDepth', () => C.screen.colorDepth);
     mask(g, 'get devicePixelRatio');
     Object.defineProperty(window, 'devicePixelRatio', { get: g, set: d.set, enumerable: d.enumerable, configurable: true });
   }
+}
+// Hướng màn hình: desktop luôn landscape-primary / 0 độ (đồng nhất mọi profile).
+if (window.ScreenOrientation) {
+  getter(ScreenOrientation.prototype, 'type', () => 'landscape-primary');
+  getter(ScreenOrientation.prototype, 'angle', () => 0);
 }
 
 // --- WebGL: chỉ đổi UNMASKED_VENDOR/RENDERER (0x9245 / 0x9246) ---
@@ -281,10 +343,61 @@ if (window.MediaDevices) {
   });
 }
 
+// --- SpeechSynthesis: danh sách giọng chuẩn theo OS (giấu giọng thật của máy) ---
+if (typeof SpeechSynthesis !== 'undefined' && typeof SpeechSynthesisVoice !== 'undefined') {
+  const voices = C.voices.map((v) => Object.create(SpeechSynthesisVoice.prototype, {
+    name: { value: v.name, enumerable: true },
+    lang: { value: v.lang, enumerable: true },
+    default: { value: v.default, enumerable: true },
+    localService: { value: v.localService, enumerable: true },
+    voiceURI: { value: v.voiceURI, enumerable: true }
+  }));
+  method(SpeechSynthesis.prototype, 'getVoices', () => function () { return voices.slice(); });
+}
+
+// --- WebGPU: adapter.info khớp họ GPU của WebGL (không lộ GPU thật) ---
+if (typeof GPUAdapterInfo !== 'undefined') {
+  getter(GPUAdapterInfo.prototype, 'vendor', () => C.webgpu.vendor);
+  getter(GPUAdapterInfo.prototype, 'architecture', () => C.webgpu.architecture);
+  getter(GPUAdapterInfo.prototype, 'device', () => C.webgpu.device);
+  getter(GPUAdapterInfo.prototype, 'description', () => C.webgpu.description);
+}
+
 // --- WebRTC ---
 if (C.webrtc === 'disable') {
   for (const k of ['RTCPeerConnection', 'webkitRTCPeerConnection', 'RTCDataChannel', 'RTCSessionDescription', 'RTCIceCandidate']) {
     try { delete window[k]; } catch (e) {}
+  }
+} else if (typeof RTCPeerConnection !== 'undefined') {
+  // Giữ WebRTC hoạt động nhưng bỏ candidate 'host' mang IP nội bộ (10./192.168./172.16-31./169.254./127.),
+  // tránh lộ IP LAN thật. Giữ srflx/relay (qua proxy/STUN) để kết nối vẫn chạy.
+  const PRIV = /(^|[ :])(10\.|127\.|169\.254\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.)/;
+  const leaks = (c) => typeof c === 'string' && /\btyp host\b/.test(c) && PRIV.test(c);
+  const stripSdp = (sdp) => typeof sdp === 'string'
+    ? sdp.split(/\r\n|\n/).filter((l) => !(l.indexOf('a=candidate:') === 0 && leaks(l))).join('\r\n')
+    : sdp;
+  // onicecandidate là own-property của prototype (ghi đè an toàn, không đụng EventTarget kế thừa).
+  const ocd = Object.getOwnPropertyDescriptor(RTCPeerConnection.prototype, 'onicecandidate');
+  if (ocd && ocd.set) {
+    const origSet = ocd.set;
+    const setter = mask(function (fn) {
+      if (typeof fn === 'function') {
+        const wrap = function (ev) { if (ev && ev.candidate && leaks(ev.candidate.candidate)) return; return fn.apply(this, arguments); };
+        return origSet.call(this, wrap);
+      }
+      return origSet.call(this, fn);
+    }, 'set onicecandidate');
+    Object.defineProperty(RTCPeerConnection.prototype, 'onicecandidate', { get: ocd.get, set: setter, enumerable: ocd.enumerable, configurable: true });
+  }
+  for (const prop of ['localDescription', 'currentLocalDescription']) {
+    const d = Object.getOwnPropertyDescriptor(RTCPeerConnection.prototype, prop);
+    if (d && d.get) {
+      const orig = d.get;
+      const g = mask(function () {
+        try { const sd = orig.call(this); if (!sd) return sd; return { type: sd.type, sdp: stripSdp(sd.sdp), toJSON: sd.toJSON ? sd.toJSON.bind(sd) : undefined }; } catch (e) { return orig.call(this); }
+      }, 'get ' + prop);
+      Object.defineProperty(RTCPeerConnection.prototype, prop, { get: g, set: d.set, enumerable: d.enumerable, configurable: true });
+    }
   }
 }
 `

@@ -274,6 +274,14 @@ export function registerIpc(s: Services): void {
     await s.launcher.backupCookies(pid)
     return s.cookies.backupInfo(pid)
   })
+  // Khôi phục: nạp lại ảnh cookie đã sao lưu vào hàng chờ, áp khi mở lần tới (ghi đè cookie trên trình duyệt).
+  handle(Channels.profilesRestoreCookies, [id], (pid) => {
+    s.profiles.get(pid) // ném NOT_FOUND nếu không có
+    const b = s.cookies.backup(pid)
+    if (!b || b.cookies.length === 0) throw new IsolaError('NOT_FOUND', 'Chưa có cookie sao lưu')
+    s.cookies.stage(pid, b.cookies)
+    return { count: b.cookies.length }
+  })
   handle(Channels.profilesExportCookies, [id], async (pid) => {
     const cookies = await s.launcher.exportCookies(pid)
     const safe = s.profiles.get(pid).name.replace(/[^w.-]+/g, '_').slice(0, 40)

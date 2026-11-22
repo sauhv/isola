@@ -8,6 +8,19 @@ export class SeedError extends Error {}
 export const DEFAULT_LANGUAGE = 'en-US'
 export const DEFAULT_TIMEZONE = 'America/New_York'
 
+/**
+ * Timezone của máy host. Profile lab (không proxy) thoát mạng bằng IP thật của máy,
+ * nên timezone phải khớp máy host — lệch sẽ bị Facebook phát hiện và đăng xuất.
+ */
+export function hostTimezone(): string {
+  try {
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone
+    return tz && isValidTimezone(tz) ? tz : DEFAULT_TIMEZONE
+  } catch {
+    return DEFAULT_TIMEZONE
+  }
+}
+
 /** UA rút gọn như Chrome thật: chỉ có major, phần còn lại là 0. */
 export function buildUserAgent(os: 'windows' | 'macos', major: number): string {
   const platform = os === 'windows' ? 'Windows NT 10.0; Win64; x64' : 'Macintosh; Intel Mac OS X 10_15_7'
@@ -54,7 +67,7 @@ export function generateSeed(host: HostInfo, kernel: SupportedKernel, opts: Seed
     vendor: 'Google Inc.',
     language,
     languages: languagesFor(language),
-    timezone: opts.timezone ?? DEFAULT_TIMEZONE,
+    timezone: opts.timezone ?? hostTimezone(),
     screen: { ...entry.screen, colorDepth: 24 },
     hardware: { ...entry.hardware },
     webgl: { ...entry.webgl },
@@ -223,12 +236,12 @@ export interface EffectiveFingerprint {
 
 /**
  * Cấu hình áp vào trình duyệt lúc mở. Seed không đổi; profile production lấy timezone/ngôn ngữ
- * theo IP proxy, profile lab dùng giá trị trong seed.
+ * theo IP proxy, profile lab lấy timezone theo máy host (khớp IP thật để tránh bị đăng xuất).
  */
 export function effectiveFingerprint(
   catalogId: string,
   seed: Seed,
-  ctx: { lab: boolean; proxyTimezone: string | null; proxyCountry: string | null }
+  ctx: { lab: boolean; proxyTimezone: string | null; proxyCountry: string | null; hostTimezone?: string | null }
 ): EffectiveFingerprint {
   const catalog = findCatalogEntry(catalogId)
   if (!catalog) throw new SeedError(`Thiết bị "${catalogId}" không có trong catalog`)
@@ -236,7 +249,8 @@ export function effectiveFingerprint(
   if (!kernel) throw new SeedError('kernel lệch catalog')
 
   const useProxy = !ctx.lab && !!ctx.proxyTimezone
-  const timezone = useProxy ? ctx.proxyTimezone! : seed.timezone
+  // Lab khớp timezone máy host (IP thật); production khớp proxy; còn lại giữ seed.
+  const timezone = useProxy ? ctx.proxyTimezone! : ctx.lab ? (ctx.hostTimezone ?? seed.timezone) : seed.timezone
   const language = useProxy ? languageForCountry(ctx.proxyCountry) : seed.language
   const languages = useProxy ? languagesFor(language) : seed.languages
   return {

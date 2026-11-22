@@ -208,6 +208,17 @@ input[type='radio'] {
   gap: 8px;
 }
 
+.sidebar.collapsed .brand {
+  justify-content: center;
+  padding-left: 0;
+  padding-right: 0;
+}
+
+.sidebar.collapsed .brand-mark {
+  width: 40px;
+  height: 40px;
+}
+
 .sidebar.collapsed .label,
 .sidebar.collapsed .nav-section,
 .sidebar.collapsed .sidebar-foot {

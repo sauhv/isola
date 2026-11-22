@@ -33,19 +33,21 @@ export class ErrorBoundary extends Component<Props, State> {
     return (
       <div style={wrap}>
         <div style={card}>
-          <h2 style={{ margin: '0 0 8px' }}>Đã xảy ra lỗi hiển thị</h2>
+          <h2 style={{ margin: '0 0 8px' }}>Đã xảy ra lỗi hiển thị · A display error occurred</h2>
           <p style={{ margin: '0 0 12px', color: '#9aa0a6' }}>
             Giao diện gặp sự cố nên không hiển thị được. Bấm Tải lại; nếu vẫn lỗi, gửi nội dung bên dưới cho nhà phát triển.
+            <br />
+            The interface crashed and cannot be shown. Click Reload; if it persists, send the content below to the developer.
           </p>
           <div style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
             <button style={primary} onClick={() => window.location.reload()}>
-              Tải lại
+              Tải lại · Reload
             </button>
             <button
               style={ghost}
               onClick={() => navigator.clipboard?.writeText(`${error.stack || error.message}\n\n${info}`).catch(() => {})}
             >
-              Sao chép lỗi
+              Sao chép lỗi · Copy error
             </button>
           </div>
           <pre style={pre}>{String(error.stack || error.message)}</pre>

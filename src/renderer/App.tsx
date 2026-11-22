@@ -66,7 +66,7 @@ export default function App() {
         <div className="brand">
           {collapsed ? (
             <span className="brand-mark">
-              <img src="/brand-icon.webp" width={32} height={32} alt="Isola" style={{ objectFit: 'contain' }} />
+              <img src="/brand-icon.webp" width={40} height={40} alt="Isola" style={{ objectFit: 'contain' }} />
             </span>
           ) : (
             <img src="/brand-logo.webp" alt="Isola" style={{ width: '100%', height: 'auto' }} />

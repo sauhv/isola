@@ -339,6 +339,8 @@ export interface IsolaApi {
     cookieBackup(id: string): Promise<Result<{ count: number; updatedAt: string; json: string } | null>>
     /** Chụp cookie ngay từ profile đang chạy và lưu lại. */
     syncCookies(id: string): Promise<Result<{ count: number; updatedAt: string } | null>>
+    /** Khôi phục: nạp lại cookie đã sao lưu vào hàng chờ, áp khi mở lần tới. */
+    restoreCookies(id: string): Promise<Result<{ count: number }>>
     /** Xuất các profile đã chọn ra file .isola (cấu hình + fingerprint + proxy + cookie). */
     exportProfiles(ids: string[]): Promise<Result<{ saved: boolean; count: number }>>
     /** Nhập profile từ file .isola do người dùng chọn. null nếu người dùng hủy hộp thoại. */

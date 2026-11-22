@@ -79,13 +79,17 @@ describe('seed', () => {
     ])
   })
 
-  it('profile production lấy timezone/ngôn ngữ theo proxy; lab giữ của seed', () => {
+  it('profile production lấy timezone theo proxy; lab lấy timezone theo máy host', () => {
     const { catalogId, seed } = generateSeed(win, kernel, { timezone: 'Europe/Berlin', language: 'de-DE' })
     const prod = effectiveFingerprint(catalogId, seed, { lab: false, proxyTimezone: 'Asia/Bangkok', proxyCountry: 'VN' })
     expect(prod).toMatchObject({ timezone: 'Asia/Bangkok', language: 'vi-VN', languages: ['vi-VN', 'vi', 'en-US', 'en'] })
     expect(prod.acceptLanguage).toBe('vi-VN,vi,en-US,en')
-    const lab = effectiveFingerprint(catalogId, seed, { lab: true, proxyTimezone: 'Asia/Bangkok', proxyCountry: 'VN' })
-    expect(lab).toMatchObject({ timezone: 'Europe/Berlin', language: 'de-DE' })
+    // Lab khớp timezone máy host (IP thật), ngôn ngữ vẫn theo seed.
+    const lab = effectiveFingerprint(catalogId, seed, { lab: true, proxyTimezone: null, proxyCountry: null, hostTimezone: 'Asia/Ho_Chi_Minh' })
+    expect(lab).toMatchObject({ timezone: 'Asia/Ho_Chi_Minh', language: 'de-DE' })
+    // Không truyền hostTimezone thì quay về timezone của seed.
+    const labFallback = effectiveFingerprint(catalogId, seed, { lab: true, proxyTimezone: null, proxyCountry: null })
+    expect(labFallback.timezone).toBe('Europe/Berlin')
     expect(languageForCountry('ZZ')).toBe('en-US')
   })
 
@@ -100,6 +104,11 @@ describe('seed', () => {
     expect(src).toContain('readPixels')
     expect(src).toContain('getBoundingClientRect')
     expect(src).toContain('return orig.apply(this, arguments)') // fail-safe trong method()
+    // Stealth bổ sung: SpeechVoices, screen.orientation, WebGPU, WebRTC IP nội bộ.
+    expect(src).toContain('getVoices')
+    expect(src).toContain('ScreenOrientation')
+    expect(src).toContain('GPUAdapterInfo')
+    expect(src).toContain('onicecandidate')
   })
 })
 

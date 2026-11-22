@@ -29,6 +29,7 @@ const api: IsolaApi = {
     exportCookies: (id) => invoke(Channels.profilesExportCookies, id),
     cookieBackup: (id) => invoke(Channels.profilesCookieBackup, id),
     syncCookies: (id) => invoke(Channels.profilesSyncCookies, id),
+    restoreCookies: (id) => invoke(Channels.profilesRestoreCookies, id),
     exportProfiles: (ids) => invoke(Channels.profilesExport, ids),
     importProfiles: () => invoke(Channels.profilesImport)
   },

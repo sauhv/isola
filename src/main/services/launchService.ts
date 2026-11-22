@@ -11,7 +11,7 @@ import { CdpPipe } from '../engine/cdpPipe'
 import { FingerprintController } from '../engine/fingerprintApply'
 import { findSupportedKernel } from '../engine/kernels'
 import { Relay } from '../engine/relay'
-import { effectiveFingerprint, type EffectiveFingerprint } from '../engine/seed'
+import { effectiveFingerprint, hostTimezone, type EffectiveFingerprint } from '../engine/seed'
 import { renderSelfCheckPage } from '../engine/selfCheckPage'
 import type { Profile } from '../../shared/types'
 import { IsolaError } from '../errors'
@@ -142,7 +142,8 @@ export class LaunchService extends EventEmitter {
       const fp = effectiveFingerprint(fingerprint.catalogId, fingerprint.seed, {
         lab: profile.lab,
         proxyTimezone,
-        proxyCountry
+        proxyCountry,
+        hostTimezone: hostTimezone()
       })
 
       const userDataDir = paths.userData(this.dataRoot, id)

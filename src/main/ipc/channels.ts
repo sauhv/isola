@@ -25,6 +25,7 @@ export const Channels = {
   profilesExportCookies: 'profiles:export-cookies',
   profilesCookieBackup: 'profiles:cookie-backup',
   profilesSyncCookies: 'profiles:sync-cookies',
+  profilesRestoreCookies: 'profiles:restore-cookies',
   profilesExport: 'profiles:export',
   profilesImport: 'profiles:import',
   fingerprintsCatalog: 'fingerprints:catalog',

@@ -93,6 +93,7 @@ export default function ProfileFormPage({ profile, onClose, onSaved }: Props) {
   const [cbShown, setCbShown] = useState(false)
   const [cbBusy, setCbBusy] = useState(false)
   const [cbCopied, setCbCopied] = useState(false)
+  const [cbRestoreMsg, setCbRestoreMsg] = useState<string | null>(null)
 
   // ---- proxy ----
   const [proxyMode, setProxyMode] = useState<ProxyMode>(profile ? (profile.proxyId ? 'saved' : 'none') : 'none')
@@ -187,17 +188,32 @@ export default function ProfileFormPage({ profile, onClose, onSaved }: Props) {
     }
   }
 
+  async function restoreCookiesNow() {
+    if (!profile || !cookieBackup) return
+    setCbBusy(true)
+    setCbRestoreMsg(null)
+    try {
+      const r = await call(isola().profiles.restoreCookies(profile.id))
+      setCbRestoreMsg(t('pf.cookieRestoreOk', { n: r.count }))
+    } catch (e) {
+      setError((e as Error).message)
+    } finally {
+      setCbBusy(false)
+    }
+  }
+
   // Không proxy thì bắt buộc là profile lab.
   const effectiveLab = proxyMode === 'none' ? true : lab
   const seed = fp?.seed ?? null
   const device = catalog.find((c) => c.id === fp?.catalogId)
   const savedProxy = proxies.find((p) => p.id === proxyId)
   const hostOs = catalog[0]?.os
-  const timeZones = useMemo(() => {
+  // Timezone máy host: lab thoát mạng bằng IP thật nên khớp theo đây (giống main process).
+  const hostTz = useMemo(() => {
     try {
-      return (Intl as unknown as { supportedValuesOf(k: string): string[] }).supportedValuesOf('timeZone')
+      return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
     } catch {
-      return ['UTC']
+      return 'UTC'
     }
   }, [])
 
@@ -308,7 +324,7 @@ export default function ProfileFormPage({ profile, onClose, onSaved }: Props) {
   }
 
   const timezoneText = effectiveLab
-    ? seed?.timezone
+    ? t('pf.tzByHost', { tz: hostTz })
     : proxyMode === 'saved'
       ? savedProxy?.lastCheck?.timezone
         ? t('pf.tzByProxyKnown', { tz: savedProxy.lastCheck.timezone })
@@ -501,6 +517,9 @@ export default function ProfileFormPage({ profile, onClose, onSaved }: Props) {
                         <button className="small ghost" onClick={copyCookieBackup}>
                           {cbCopied ? t('pf.cookieCopied') : t('pf.cookieCopy')}
                         </button>
+                        <button className="small ghost" disabled={cbBusy} onClick={restoreCookiesNow} title={t('pf.cookieRestoreHint')}>
+                          {t('pf.cookieRestore')}
+                        </button>
                       </>
                     )}
                     <button className="small" disabled={cbBusy} onClick={syncCookiesNow} title={t('pf.cookieSyncHint')}>
@@ -510,6 +529,7 @@ export default function ProfileFormPage({ profile, onClose, onSaved }: Props) {
                   {cbShown && cookieBackup && (
                     <textarea readOnly rows={5} value={cookieBackup.json} spellCheck={false} className="mono small-text" style={{ width: '100%', marginTop: 6 }} />
                   )}
+                  {cbRestoreMsg && <span className="hint" style={{ color: 'var(--ok)' }}>{cbRestoreMsg}</span>}
                   <span className="hint">{t('pf.cookieSyncHint')}</span>
                 </div>
               </div>
@@ -685,23 +705,13 @@ export default function ProfileFormPage({ profile, onClose, onSaved }: Props) {
                   {t('pf.webrtcReplace')}
                 </button>
                 <button className={seed?.webrtc === 'disable' ? 'active' : undefined} onClick={() => patchSeed({ webrtc: 'disable' })}>
-                  Tắt
+                  {t('pf.off')}
                 </button>
               </div>
             </div>
             <div className="row-field">
               <span className="row-label">Timezone</span>
-              {effectiveLab ? (
-                <select value={seed?.timezone ?? ''} onChange={(e) => patchSeed({ timezone: e.target.value })}>
-                  {timeZones.map((tz) => (
-                    <option key={tz} value={tz}>
-                      {tz}
-                    </option>
-                  ))}
-                </select>
-              ) : (
-                <span className="muted">{timezoneText}</span>
-              )}
+              <span className="muted">{timezoneText}</span>
             </div>
             <div className="row-field">
               <span className="row-label">{t('pf.lang')}</span>
