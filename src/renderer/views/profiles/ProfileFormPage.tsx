@@ -37,8 +37,6 @@ const TABS: { id: TabId; key: string }[] = [
 ]
 const TAB_ORDER: TabId[] = TABS.map((t) => t.id)
 const TAB_LABEL = (tb: { key: string }, t: (k: string) => string) => (tb.key.includes('.') ? t(tb.key) : tb.key)
-
-const PLATFORMS = ['facebook', 'tiktok', 'google', 'amazon', 'shopee', 'instagram', 'twitter', 'telegram', 'discord']
 const LANGUAGES = ['en-US', 'en-GB', 'vi-VN', 'de-DE', 'fr-FR', 'es-ES', 'pt-BR', 'ja-JP', 'ko-KR', 'zh-CN', 'zh-TW', 'th-TH', 'id-ID', 'ru-RU', 'it-IT', 'nl-NL', 'pl-PL', 'tr-TR']
 const languagesFor = (l: string) => [...new Set([l, l.split('-')[0], 'en-US', 'en'])]
 const CPU_CORES = [2, 4, 6, 8, 12, 16, 24, 32]
@@ -79,10 +77,11 @@ export default function ProfileFormPage({ profile, onClose, onSaved }: Props) {
   // ---- thông tin chung ----
   const [name, setName] = useState(profile?.name ?? '')
   const [groupId, setGroupId] = useState(profile?.groupId ?? '')
-  const [platform, setPlatform] = useState(profile?.platform ?? '')
+  // platform/username: không còn ô nhập trên form, nhưng giữ giá trị cũ để lưu không làm mất dữ liệu profile.
+  const [platform] = useState(profile?.platform ?? '')
   const [tags, setTags] = useState(profile?.tags.map((t) => t.name).join(', ') ?? '')
   const [startUrls, setStartUrls] = useState(profile?.startUrls.join('\n') ?? '')
-  const [username, setUsername] = useState(profile?.username ?? '')
+  const [username] = useState(profile?.username ?? '')
   const [notes, setNotes] = useState(profile?.notes ?? '')
   const [cookies, setCookies] = useState('')
   const [launchArgs, setLaunchArgs] = useState(profile?.launchArgs ?? '')
@@ -458,25 +457,6 @@ export default function ProfileFormPage({ profile, onClose, onSaved }: Props) {
             <div className="row-field">
               <span className="row-label">Tag</span>
               <input value={tags} onChange={(e) => setTags(e.target.value)} placeholder={t('pf.tagsPh')} />
-            </div>
-            <div className="row-field">
-              <span className="row-label">{t('pf.platform')}</span>
-              <div className="inline-fields" style={{ flexWrap: 'nowrap' }}>
-                <input
-                  value={platform}
-                  onChange={(e) => setPlatform(e.target.value)}
-                  list="isola-platforms"
-                  placeholder="facebook, tiktok…"
-                  maxLength={50}
-                  style={{ width: 200 }}
-                />
-                <datalist id="isola-platforms">
-                  {PLATFORMS.map((p) => (
-                    <option key={p} value={p} />
-                  ))}
-                </datalist>
-                <input value={username} onChange={(e) => setUsername(e.target.value)} placeholder={t('pf.accountPh')} style={{ flex: 1 }} />
-              </div>
             </div>
             <div className="row-field top">
               <span className="row-label">

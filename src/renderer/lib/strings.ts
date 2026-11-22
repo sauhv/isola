@@ -132,6 +132,8 @@ addDict({
   'proxyimport.line': ['Dòng {n}: {r}', 'Line {n}: {r}'],
   'proxyimport.importing': ['Đang import…', 'Importing…'],
   'proxyimport.importN': ['Import {n} dòng', 'Import {n} lines'],
+  'proxyimport.chooseFile': ['Chọn file…', 'Choose file…'],
+  'proxyimport.fileTooBig': ['File quá lớn (tối đa 2MB)', 'File too large (max 2MB)'],
 
   // ---- Extension scope ----
   'extscope.title': ['Áp dụng "{name}" cho', 'Apply "{name}" to'],
@@ -148,6 +150,20 @@ addDict({
   'move.titleN': ['Chuyển {n} profile sang nhóm', 'Move {n} profiles to group'],
   'move.target': ['Nhóm đích', 'Target group'],
   'move.action': ['Chuyển', 'Move'],
+
+  // ---- Gán proxy hàng loạt ----
+  'assign.title': ['Gán proxy cho {n} profile', 'Assign proxy to {n} profiles'],
+  'assign.mode': ['Cách gán', 'Assignment'],
+  'assign.modeSingle': ['Một proxy cho tất cả', 'One proxy for all'],
+  'assign.modeRR': ['Chia lần lượt mỗi profile một proxy', 'One proxy per profile, in turn'],
+  'assign.modeNone': ['Bỏ proxy (chuyển sang lab)', 'Remove proxy (switch to lab)'],
+  'assign.pickProxy': ['Chọn proxy', 'Choose proxy'],
+  'assign.rrInfo': ['{m} proxy chia cho {n} profile', '{m} proxies across {n} profiles'],
+  'assign.rrWarn': ['Ít proxy hơn profile — một số proxy sẽ bị dùng chung.', 'Fewer proxies than profiles — some proxies will be shared.'],
+  'assign.runningSkip': ['{n} profile đang chạy sẽ được bỏ qua.', '{n} running profiles will be skipped.'],
+  'assign.noProxy': ['Chưa có proxy nào. Thêm proxy ở tab Proxy trước.', 'No proxies yet. Add one in the Proxy tab first.'],
+  'assign.action': ['Gán', 'Assign'],
+  'pt.assignProxy': ['Gán proxy', 'Assign proxy'],
 
   // ---- Groups tab ----
   'groups.newName': ['Tên nhóm mới', 'New group name'],

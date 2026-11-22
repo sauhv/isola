@@ -1,9 +1,11 @@
 'use client'
 
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import type { ProxyImportResult, ProxyType } from '../../shared/types'
 import { useI18n } from '../lib/i18n'
 import { call, isola } from '../lib/isola'
+
+const FILE_MAX_BYTES = 2 * 1024 * 1024
 
 interface Props {
   onClose: () => void
@@ -17,8 +19,23 @@ export default function ProxyImportDialog({ onClose, onImported }: Props) {
   const [result, setResult] = useState<ProxyImportResult | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const fileRef = useRef<HTMLInputElement>(null)
 
   const lines = text.split(/\r?\n/).filter((l) => l.trim() && !l.trim().startsWith('#')).length
+
+  async function onFile(e: React.ChangeEvent<HTMLInputElement>) {
+    const f = e.target.files?.[0]
+    if (fileRef.current) fileRef.current.value = '' // cho phép chọn lại cùng một file
+    if (!f) return
+    if (f.size > FILE_MAX_BYTES) return setError(t('proxyimport.fileTooBig'))
+    setError(null)
+    try {
+      const content = await f.text()
+      setText((prev) => (prev.trim() ? prev.replace(/\s*$/, '') + '\n' : '') + content)
+    } catch (err) {
+      setError((err as Error).message)
+    }
+  }
 
   async function submit() {
     setBusy(true)
@@ -42,7 +59,13 @@ export default function ProxyImportDialog({ onClose, onImported }: Props) {
         {error && <div className="error-bar">{error}</div>}
         <div className="form">
           <label className="field">
-            <span>{t('proxyimport.lines')}</span>
+            <span style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+              {t('proxyimport.lines')}
+              <button type="button" className="small ghost" onClick={() => fileRef.current?.click()}>
+                {t('proxyimport.chooseFile')}
+              </button>
+              <input ref={fileRef} type="file" accept=".txt,.csv,.text,text/plain" hidden onChange={onFile} />
+            </span>
             <textarea
               rows={10}
               value={text}

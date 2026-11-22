@@ -11,6 +11,7 @@ import {
   Copy,
   CopyPlus,
   Download,
+  Globe,
   LayoutGrid,
   FolderInput,
   Loader2,
@@ -37,6 +38,7 @@ import { call, isola } from '../../lib/isola'
 import { notYet, toast } from '../../lib/toast'
 import BulkCreateDialog from './BulkCreateDialog'
 import CellEditDialog, { type CellField } from './CellEditDialog'
+import AssignProxyDialog from './AssignProxyDialog'
 import CloneDialog from './CloneDialog'
 import MoveGroupDialog from './MoveGroupDialog'
 
@@ -85,6 +87,7 @@ export default function ProfilesTab({ reloadTick, onCreate, onEdit }: Props) {
   const [bulkBusy, setBulkBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [moving, setMoving] = useState<Profile[] | null>(null)
+  const [assigning, setAssigning] = useState<Profile[] | null>(null)
   const [bulkOpen, setBulkOpen] = useState(false)
   const [cloning, setCloning] = useState<Profile | null>(null)
   const [editCell, setEditCell] = useState<{ profile: Profile; field: CellField } | null>(null)
@@ -402,6 +405,9 @@ export default function ProfilesTab({ reloadTick, onCreate, onEdit }: Props) {
         </button>
         <button disabled={bulkBusy || selected.size === 0} onClick={() => setMoving(selectedProfiles)}>
           <FolderInput size={15} /> {t('pt.moveGroup')}
+        </button>
+        <button disabled={bulkBusy || selected.size === 0} onClick={() => setAssigning(selectedProfiles)}>
+          <Globe size={15} /> {t('pt.assignProxy')}
         </button>
         <button disabled={bulkBusy || selected.size === 0} onClick={exportMany}>
           <Upload size={15} /> Export
@@ -721,6 +727,17 @@ export default function ProfilesTab({ reloadTick, onCreate, onEdit }: Props) {
           onClose={() => setMoving(null)}
           onDone={(err) => {
             setMoving(null)
+            if (err) setError(err)
+            reload()
+          }}
+        />
+      )}
+      {assigning && (
+        <AssignProxyDialog
+          profiles={assigning}
+          onClose={() => setAssigning(null)}
+          onDone={(err) => {
+            setAssigning(null)
             if (err) setError(err)
             reload()
           }}
