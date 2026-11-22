@@ -109,6 +109,11 @@ describe('seed', () => {
     expect(src).toContain('ScreenOrientation')
     expect(src).toContain('GPUAdapterInfo')
     expect(src).toContain('onicecandidate')
+    // Worker cũng phải spoof WebGL vendor/renderer (tránh lộ GPU thật qua OffscreenCanvas).
+    const wsrc = buildWorkerScript(fp)
+    expect(wsrc).toContain('0x9245')
+    expect(wsrc).toContain('0x9246')
+    expect(wsrc).toContain('WebGL2RenderingContext')
   })
 })
 

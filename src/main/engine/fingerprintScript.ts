@@ -50,6 +50,7 @@ export function buildWorkerScript(fp: EffectiveFingerprint): string {
     cores: fp.seed.hardware.cores,
     memory: fp.seed.hardware.memoryGb,
     languages: fp.languages,
+    webgl: fp.seed.webgl,
     uaData: uaDataConfig(fp)
   }
   return `(() => {
@@ -61,6 +62,16 @@ if (typeof WorkerNavigator !== 'undefined') {
   const langs = Object.freeze(C.languages.slice());
   getter(WorkerNavigator.prototype, 'languages', () => langs);
   getter(WorkerNavigator.prototype, 'language', () => langs[0]);
+}
+// WebGL trong worker (OffscreenCanvas) phải khai GPU y hệt trang chính, nếu không
+// worker lộ GPU thật của máy -> trang/worker lệch GPU, bị CreepJS bắt là nói dối.
+for (const P of [globalThis.WebGLRenderingContext, globalThis.WebGL2RenderingContext]) {
+  if (!P) continue;
+  method(P.prototype, 'getParameter', (orig) => function (p) {
+    if (p === 0x9245) return C.webgl.vendor;
+    if (p === 0x9246) return C.webgl.renderer;
+    return orig.apply(this, arguments);
+  });
 }
 ${UA_DATA}
 })();`

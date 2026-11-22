@@ -111,6 +111,19 @@ describe('stealth verify (kernel thật)', () => {
     })()`)
     const got = JSON.parse(probe)
 
+    // WebGL trong Worker (OffscreenCanvas) phải khai GPU y như trang chính.
+    // Goi thang getParameter(0x9245/0x9246) de khong phu thuoc WEBGL_debug_renderer_info o headless.
+    const workerGl = await evaluate(`new Promise(function(res){
+      var code = "self.onmessage=function(){try{var c=new OffscreenCanvas(16,16);var g=c.getContext('webgl')||c.getContext('webgl2');postMessage(g?{vendor:g.getParameter(0x9245),renderer:g.getParameter(0x9246)}:{err:'no gl'});}catch(e){postMessage({err:String(e)});}};";
+      var w = new Worker(URL.createObjectURL(new Blob([code],{type:'text/javascript'})));
+      w.onmessage = function(ev){ res(JSON.stringify(ev.data)); };
+      w.onerror = function(){ res(JSON.stringify({err:'worker onerror'})); };
+      w.postMessage(1);
+      setTimeout(function(){ res(JSON.stringify({err:'timeout'})); }, 8000);
+    })`)
+    const wgl = JSON.parse(workerGl)
+    console.log('worker WebGL :', wgl)
+
     // In ra bảng đối chiếu để đọc như một báo cáo.
     const rows: [string, unknown, unknown, boolean][] = [
       ['navigator.userAgent', expected.seed.userAgent, got.userAgent, got.userAgent === expected.seed.userAgent],
@@ -126,6 +139,8 @@ describe('stealth verify (kernel thật)', () => {
       ['screen.colorDepth', 24, got.screen.depth, got.screen.depth === 24],
       ['WebGL vendor', expected.seed.webgl.vendor, got.webgl && got.webgl.vendor, !!got.webgl && got.webgl.vendor === expected.seed.webgl.vendor],
       ['WebGL renderer', expected.seed.webgl.renderer, got.webgl && got.webgl.renderer, !!got.webgl && got.webgl.renderer === expected.seed.webgl.renderer],
+      ['Worker WebGL vendor', expected.seed.webgl.vendor, wgl.vendor, wgl.vendor === expected.seed.webgl.vendor],
+      ['Worker WebGL renderer', expected.seed.webgl.renderer, wgl.renderer, wgl.renderer === expected.seed.webgl.renderer],
       ['speechSynthesis có voices', '>0', got.voicesCount, got.voicesCount > 0],
       ['window.chrome tồn tại', true, got.hasChrome, got.hasChrome === true]
     ]
@@ -150,6 +165,9 @@ describe('stealth verify (kernel thật)', () => {
     expect(got.webgl).toBeTruthy()
     expect(got.webgl.vendor).toBe(expected.seed.webgl.vendor)
     expect(got.webgl.renderer).toBe(expected.seed.webgl.renderer)
+    // Worker khong duoc lo GPU that: phai khop GPU spoof cua trang chinh.
+    expect(wgl.vendor).toBe(expected.seed.webgl.vendor)
+    expect(wgl.renderer).toBe(expected.seed.webgl.renderer)
     expect(got.voicesCount).toBeGreaterThan(0)
     expect(got.hasChrome).toBe(true)
 
