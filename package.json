@@ -1,8 +1,8 @@
-{
+﻿{
   "name": "isola",
-  "version": "0.0.11",
+  "version": "0.0.12",
   "private": true,
-  "description": "Isola - quản lý profile trình duyệt cô lập, local-first",
+  "description": "Isola - quáº£n lÃ½ profile trÃ¬nh duyá»‡t cÃ´ láº­p, local-first",
   "author": "Isola",
   "repository": "https://github.com/sauhv/isola",
   "main": "out/main/index.js",
@@ -132,3 +132,4 @@
     ]
   }
 }
+

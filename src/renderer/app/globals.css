@@ -118,7 +118,7 @@ input[type='radio'] {
   font-weight: 800;
   font-size: 22px;
   color: #fff;
-  padding: 2px 8px 16px;
+  padding: 2px 0 16px;
   letter-spacing: 1.5px;
   white-space: nowrap;
   overflow: hidden;
@@ -1367,3 +1367,71 @@ td.actions {
 }
 tr:hover .cell-edit { opacity: 0.6; }
 .cell-edit:hover { opacity: 1; color: var(--accent); background: var(--accent-soft); }
+/* Hiện nút (vd spinner kiểm proxy) kể cả khi không rê chuột. */
+.cell-edit.show { opacity: 1; color: var(--accent); }
+
+/* ---------- bảng kéo dãn cột ---------- */
+table.resizable {
+  table-layout: fixed;
+  min-width: 100%;
+}
+/* table-layout:fixed để colgroup điều khiển độ rộng; chỉ ẩn phần tràn (KHÔNG đặt text-overflow ở đây —
+   nó vẽ "…" cả cho nội dung inline như ô checkbox). Việc cắt gọn chữ do .clip/.cell-flex/.two-line lo. */
+table.resizable td {
+  overflow: hidden;
+}
+/* Ô có nút sửa inline: bọc trong .cell-flex để giá trị co lại mà nút bút/kiểm vẫn thấy ở cuối.
+   Lưu ý: KHÔNG đặt display:flex trực tiếp lên <td> (td mất vai trò ô bảng → vỡ hàng). */
+.cell-flex {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+.cell-flex > .clip,
+.cell-flex > .ip-cell,
+.cell-flex > .two-line,
+.cell-flex > .tag-list {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.cell-flex .ip-cell > div {
+  min-width: 0;
+}
+.cell-flex .ip-cell > div > div {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tag-list {
+  overflow: hidden;
+  white-space: nowrap;
+}
+/* Tay cầm kéo ở mép phải tiêu đề cột. Luôn hiện một vạch mờ để báo cột kéo dãn được;
+   rê chuột/đang kéo thì vạch cao hết ô và sáng màu nhấn. */
+.col-resize {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 9px;
+  height: 100%;
+  cursor: col-resize;
+  user-select: none;
+  touch-action: none;
+}
+.col-resize::after {
+  content: '';
+  position: absolute;
+  right: 0;
+  top: 25%;
+  height: 50%;
+  width: 2px;
+  background: var(--border-strong);
+  transition: all 0.12s;
+}
+.col-resize:hover::after,
+.col-resize:active::after {
+  top: 0;
+  height: 100%;
+  background: var(--accent);
+}

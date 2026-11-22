@@ -4,7 +4,7 @@ const { mkdirSync, writeFileSync, readFileSync } = require('node:fs')
 const { join } = require('node:path')
 
 const root = join(__dirname, '..')
-const svg = readFileSync(join(root, 'src/renderer/app/icon.svg'))
+const src = readFileSync(join(root, 'src/renderer/public/brand-icon.webp'))
 const outDir = join(root, 'build')
 mkdirSync(outDir, { recursive: true })
 
@@ -27,8 +27,8 @@ function pngToIco(png) {
 }
 
 async function main() {
-  const png256 = await sharp(svg, { density: 384 }).resize(256, 256).png().toBuffer()
-  const png512 = await sharp(svg, { density: 384 }).resize(512, 512).png().toBuffer()
+  const png256 = await sharp(src).resize(256, 256).png().toBuffer()
+  const png512 = await sharp(src).resize(512, 512).png().toBuffer()
   writeFileSync(join(outDir, 'icon.ico'), pngToIco(png256))
   writeFileSync(join(outDir, 'icon.png'), png512)
   console.log('wrote build/icon.ico (256) + build/icon.png (512)')

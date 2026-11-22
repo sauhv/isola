@@ -1,6 +1,6 @@
 'use client'
 
-import { Loader2 } from 'lucide-react'
+import { Loader2, Wifi } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import type { Profile, Proxy } from '../../../shared/types'
 import { useI18n } from '../../lib/i18n'
@@ -30,12 +30,32 @@ export default function CellEditDialog({ profile, field, onClose, onDone }: Prop
   const [proxyId, setProxyId] = useState(profile.proxyId ?? '')
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
+  const [checking, setChecking] = useState(false)
+  const [checkMsg, setCheckMsg] = useState<{ ok: boolean; text: string } | null>(null)
 
   const running = profile.status === 'running'
 
   useEffect(() => {
     if (field === 'proxy') call(isola().proxies.list()).then(setProxies).catch((e) => setError(e.message))
   }, [field])
+
+  // Kiểm tra mạng proxy đang chọn (giống nút "Check the network" của AdsPower).
+  async function checkNetwork() {
+    if (!proxyId) return setCheckMsg({ ok: false, text: t('qe.checkNoProxy') })
+    setChecking(true)
+    setCheckMsg(null)
+    try {
+      const p = await call(isola().proxies.test(proxyId))
+      setProxies((list) => list.map((x) => (x.id === p.id ? p : x)))
+      const c = p.lastCheck
+      if (!c || c.error) setCheckMsg({ ok: false, text: c?.error ?? t('pt.proxyErr') })
+      else setCheckMsg({ ok: true, text: t('qe.checkOk', { ip: c.ip ?? '—', country: c.country ?? '—', ms: c.latencyMs ?? '—' }) })
+    } catch (e) {
+      setCheckMsg({ ok: false, text: (e as Error).message })
+    } finally {
+      setChecking(false)
+    }
+  }
 
   const title =
     field === 'name' ? t('common.name') : field === 'proxy' ? t('qe.editProxy') : field === 'notes' ? t('qe.editRemark') : 'Tags'
@@ -79,15 +99,34 @@ export default function CellEditDialog({ profile, field, onClose, onDone }: Prop
           {field === 'proxy' && (
             <label className="field">
               <span>Proxy</span>
-              <select value={proxyId} onChange={(e) => setProxyId(e.target.value)} disabled={running} autoFocus>
-                <option value="">{t('qe.proxyNone')}</option>
-                {proxies.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.label} · {p.type}
-                    {p.lastCheck && !p.lastCheck.error ? ` · ${p.lastCheck.ip ?? ''} ${p.lastCheck.country ?? ''}` : ''}
-                  </option>
-                ))}
-              </select>
+              <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                <select
+                  value={proxyId}
+                  onChange={(e) => {
+                    setProxyId(e.target.value)
+                    setCheckMsg(null)
+                  }}
+                  disabled={running}
+                  autoFocus
+                  style={{ flex: 1 }}
+                >
+                  <option value="">{t('qe.proxyNone')}</option>
+                  {proxies.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.label} · {p.type}
+                      {p.lastCheck && !p.lastCheck.error ? ` · ${p.lastCheck.ip ?? ''} ${p.lastCheck.country ?? ''}` : ''}
+                    </option>
+                  ))}
+                </select>
+                <button type="button" className="soft" disabled={checking || !proxyId} onClick={checkNetwork}>
+                  {checking ? <Loader2 size={14} className="spin" /> : <Wifi size={14} />} {t('qe.checkNet')}
+                </button>
+              </div>
+              {checkMsg && (
+                <span className="hint" style={{ color: checkMsg.ok ? 'var(--ok)' : 'var(--danger)' }}>
+                  {checkMsg.text}
+                </span>
+              )}
               {running && <span className="hint">{t('qe.runningProxy')}</span>}
             </label>
           )}

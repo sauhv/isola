@@ -2,7 +2,6 @@
 
 import { ChevronLeft, ChevronRight, Cpu, Globe, History, LayoutList, Plus, Puzzle, Settings } from 'lucide-react'
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
-import BrandLogo from './components/BrandLogo'
 import LangSwitcher from './components/LangSwitcher'
 import ToastHost from './components/ToastHost'
 import { useI18n } from './lib/i18n'
@@ -65,10 +64,13 @@ export default function App() {
     <div className="shell">
       <nav className={`sidebar${collapsed ? ' collapsed' : ''}`}>
         <div className="brand">
-          <span className="brand-mark">
-            <BrandLogo size={32} />
-          </span>
-          <span className="label">ISOLA</span>
+          {collapsed ? (
+            <span className="brand-mark">
+              <img src="/brand-icon.webp" width={32} height={32} alt="Isola" style={{ objectFit: 'contain' }} />
+            </span>
+          ) : (
+            <img src="/brand-logo.webp" alt="Isola" style={{ width: '100%', height: 'auto' }} />
+          )}
         </div>
         <button
           className="collapse-btn"

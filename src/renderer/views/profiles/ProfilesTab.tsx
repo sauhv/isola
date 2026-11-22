@@ -24,9 +24,10 @@ import {
   Square,
   Share2,
   Trash2,
-  Upload
+  Upload,
+  Wifi
 } from 'lucide-react'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { type MouseEvent as ReactMouseEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Group, Profile, Tag } from '../../../shared/types'
 import Menu from '../../components/Menu'
 import { runBatch } from '../../lib/batch'
@@ -39,8 +40,26 @@ import CellEditDialog, { type CellField } from './CellEditDialog'
 import CloneDialog from './CloneDialog'
 import MoveGroupDialog from './MoveGroupDialog'
 
-type SortKey = 'serial' | 'lastOpened'
+type SortKey = 'serial' | 'name' | 'notes' | 'lastOpened'
 const PAGE_SIZES = [20, 50, 100]
+
+/** Cột bảng: id để lưu độ rộng, độ rộng mặc định, cho kéo dãn hay không. */
+const COLUMNS: { id: string; w: number; resize: boolean }[] = [
+  { id: 'check', w: 46, resize: false },
+  { id: 'serial', w: 72, resize: true },
+  { id: 'id', w: 92, resize: true },
+  { id: 'group', w: 140, resize: true },
+  { id: 'name', w: 200, resize: true },
+  { id: 'ip', w: 210, resize: true },
+  { id: 'notes', w: 210, resize: true },
+  { id: 'lastOpened', w: 140, resize: true },
+  { id: 'platform', w: 130, resize: true },
+  { id: 'tags', w: 130, resize: true },
+  { id: 'actions', w: 150, resize: false }
+]
+const MIN_COL_W = 56
+const COL_WIDTH_KEY = 'isola.profileCols.v1'
+const defaultWidths = (): Record<string, number> => Object.fromEntries(COLUMNS.map((c) => [c.id, c.w]))
 
 interface Props {
   /** Tăng khi trang tạo/sửa lưu xong, để bảng tải lại. */
@@ -69,6 +88,67 @@ export default function ProfilesTab({ reloadTick, onCreate, onEdit }: Props) {
   const [bulkOpen, setBulkOpen] = useState(false)
   const [cloning, setCloning] = useState<Profile | null>(null)
   const [editCell, setEditCell] = useState<{ profile: Profile; field: CellField } | null>(null)
+  const [checking, setChecking] = useState<Set<string>>(new Set())
+  // Khởi tạo bằng mặc định để lần render đầu ở client KHỚP với HTML prerender (không đọc localStorage
+  // lúc này, nếu không sẽ lệch hydrate — server không có localStorage). Độ rộng đã lưu nạp sau khi mount.
+  const [widths, setWidths] = useState<Record<string, number>>(defaultWidths)
+  const totalWidth = COLUMNS.reduce((s, c) => s + (widths[c.id] ?? c.w), 0)
+
+  // Nạp độ rộng cột đã lưu SAU khi mount (tránh lệch hydrate).
+  useEffect(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(COL_WIDTH_KEY) || '{}') as Record<string, number>
+      setWidths((prev) => {
+        const next = { ...prev }
+        let changed = false
+        for (const c of COLUMNS)
+          if (c.resize && typeof saved[c.id] === 'number' && saved[c.id] !== prev[c.id]) {
+            next[c.id] = saved[c.id]
+            changed = true
+          }
+        return changed ? next : prev
+      })
+    } catch {
+      /* dùng mặc định nếu localStorage hỏng */
+    }
+  }, [])
+
+  // Lưu độ rộng cột. Bỏ qua lần chạy đầu (khi mount) để không ghi đè giá trị đã lưu bằng mặc định;
+  // lần nạp ở trên (nếu có thay đổi) sẽ kích hoạt render sau và ghi lại đúng giá trị.
+  const firstSave = useRef(true)
+  useEffect(() => {
+    if (firstSave.current) {
+      firstSave.current = false
+      return
+    }
+    try {
+      localStorage.setItem(COL_WIDTH_KEY, JSON.stringify(widths))
+    } catch {
+      /* không chặn nếu localStorage đầy */
+    }
+  }, [widths])
+
+  /** Kéo mép phải tiêu đề cột để chỉnh độ rộng; nhả chuột thì dừng. */
+  function startResize(id: string, e: ReactMouseEvent) {
+    e.preventDefault()
+    e.stopPropagation()
+    const startX = e.clientX
+    const startW = widths[id] ?? COLUMNS.find((c) => c.id === id)!.w
+    const onMove = (ev: MouseEvent) => {
+      const w = Math.max(MIN_COL_W, startW + ev.clientX - startX)
+      setWidths((prev) => ({ ...prev, [id]: w }))
+    }
+    const onUp = () => {
+      document.removeEventListener('mousemove', onMove)
+      document.removeEventListener('mouseup', onUp)
+      document.body.style.cursor = ''
+    }
+    document.body.style.cursor = 'col-resize'
+    document.addEventListener('mousemove', onMove)
+    document.addEventListener('mouseup', onUp)
+  }
+
+  const resetWidths = () => setWidths(defaultWidths())
 
   const reload = useCallback(async () => {
     try {
@@ -118,11 +198,22 @@ export default function ProfilesTab({ reloadTick, onCreate, onEdit }: Props) {
       )
     }
     const dir = sort.dir === 'asc' ? 1 : -1
-    return [...list].sort((a, b) =>
-      sort.key === 'serial'
-        ? (a.serial - b.serial) * dir
-        : ((a.lastOpenedAt ?? '') < (b.lastOpenedAt ?? '') ? -1 : (a.lastOpenedAt ?? '') > (b.lastOpenedAt ?? '') ? 1 : 0) * dir
-    )
+    const cmp = (a: Profile, b: Profile) => {
+      switch (sort.key) {
+        case 'serial':
+          return a.serial - b.serial
+        case 'name':
+          return a.name.localeCompare(b.name)
+        case 'notes':
+          return (a.notes ?? '').localeCompare(b.notes ?? '')
+        default: {
+          const x = a.lastOpenedAt ?? ''
+          const y = b.lastOpenedAt ?? ''
+          return x < y ? -1 : x > y ? 1 : 0
+        }
+      }
+    }
+    return [...list].sort((a, b) => cmp(a, b) * dir)
   }, [profiles, search, openedOnly, sort])
 
   const pages = Math.max(1, Math.ceil(filtered.length / pageSize))
@@ -229,8 +320,42 @@ export default function ProfilesTab({ reloadTick, onCreate, onEdit }: Props) {
     bulk(() => runBatch(list, (p) => p.name, (p) => call(isola().profiles.archive(p.id))), true)
   }
 
+  // Kiểm tra mạng proxy của 1 profile (giống nút check của AdsPower) rồi tải lại để cập nhật IP/quốc gia.
+  const checkProxy = (p: Profile) => {
+    if (!p.proxyId) return
+    setChecking((s) => new Set(s).add(p.id))
+    setError(null)
+    call(isola().proxies.test(p.proxyId))
+      .then((px) => {
+        if (px.lastCheck?.ip) toast(t('pt.colChecked', { ip: px.lastCheck.ip }), 'success')
+        else if (px.lastCheck?.error) toast(px.lastCheck.error, 'error')
+        return reload()
+      })
+      .catch((e) => setError((e as Error).message))
+      .finally(() =>
+        setChecking((s) => {
+          const next = new Set(s)
+          next.delete(p.id)
+          return next
+        })
+      )
+  }
+
   const sortIcon = (key: SortKey) =>
     sort.key !== key ? <ArrowUpDown size={12} /> : sort.dir === 'asc' ? <ArrowUp size={12} /> : <ArrowDown size={12} />
+
+  // Tay cầm kéo dãn ở mép phải tiêu đề cột. Nhấp đúp để về độ rộng mặc định.
+  const resizeHandle = (id: string) => (
+    <span
+      className="col-resize"
+      onMouseDown={(e) => startResize(id, e)}
+      onClick={(e) => e.stopPropagation()}
+      onDoubleClick={(e) => {
+        e.stopPropagation()
+        setWidths((prev) => ({ ...prev, [id]: COLUMNS.find((c) => c.id === id)!.w }))
+      }}
+    />
+  )
 
   // Nút bút sửa nhanh ngay trên ô (hiện khi rê chuột vào dòng), mở hộp thoại sửa đúng ô đó.
   const editIcon = (p: Profile, field: CellField) => (
@@ -329,10 +454,15 @@ export default function ProfilesTab({ reloadTick, onCreate, onEdit }: Props) {
       )}
 
       <div className="table-wrap">
-        <table>
+        <table className="resizable" style={{ width: totalWidth }}>
+          <colgroup>
+            {COLUMNS.map((c) => (
+              <col key={c.id} style={{ width: widths[c.id] ?? c.w }} />
+            ))}
+          </colgroup>
           <thead>
             <tr>
-              <th style={{ width: 36 }}>
+              <th>
                 <input
                   type="checkbox"
                   checked={allOnPage}
@@ -349,20 +479,46 @@ export default function ProfilesTab({ reloadTick, onCreate, onEdit }: Props) {
                 <span className="th-sort">
                   {t('common.no')} {sortIcon('serial')}
                 </span>
+                {resizeHandle('serial')}
               </th>
-              <th>ID</th>
-              <th>{t('common.group')}</th>
-              <th>{t('common.name')}</th>
-              <th>IP</th>
-              <th>{t('pt.colNotes')}</th>
+              <th>
+                ID{resizeHandle('id')}
+              </th>
+              <th>
+                {t('common.group')}
+                {resizeHandle('group')}
+              </th>
+              <th className="sortable" onClick={() => toggleSort('name')}>
+                <span className="th-sort">
+                  {t('common.name')} {sortIcon('name')}
+                </span>
+                {resizeHandle('name')}
+              </th>
+              <th>
+                IP{resizeHandle('ip')}
+              </th>
+              <th className="sortable" onClick={() => toggleSort('notes')}>
+                <span className="th-sort">
+                  {t('pt.colNotes')} {sortIcon('notes')}
+                </span>
+                {resizeHandle('notes')}
+              </th>
               <th className="sortable" onClick={() => toggleSort('lastOpened')}>
                 <span className="th-sort">
                   {t('pt.colLastOpen')} {sortIcon('lastOpened')}
                 </span>
+                {resizeHandle('lastOpened')}
               </th>
-              <th>{t('pt.colPlatform')}</th>
-              <th>Tag</th>
-              <th className="sticky-right" style={{ textAlign: 'right' }}>{t('common.actions')}</th>
+              <th>
+                {t('pt.colPlatform')}
+                {resizeHandle('platform')}
+              </th>
+              <th>
+                Tag{resizeHandle('tags')}
+              </th>
+              <th className="sticky-right" style={{ textAlign: 'right' }} title={t('pt.resetCols')} onDoubleClick={resetWidths}>
+                {t('common.actions')}
+              </th>
             </tr>
           </thead>
           <tbody>
@@ -381,33 +537,49 @@ export default function ProfilesTab({ reloadTick, onCreate, onEdit }: Props) {
                     {p.id.slice(0, 8)}
                   </td>
                   <td className="clip">{p.groupName ?? <span className="muted">—</span>}</td>
-                  <td className="clip cell-editable" title={p.name}>
-                    <span className="clip">{p.name}</span>
-                    {p.lab && <span className="tag lab" style={{ marginLeft: 6 }}>lab</span>}
-                    {editIcon(p, 'name')}
+                  <td className="cell-editable" title={p.name}>
+                    <div className="cell-flex">
+                      <span className="clip">{p.name}</span>
+                      {p.lab && <span className="tag lab" style={{ marginLeft: 6 }}>lab</span>}
+                      {editIcon(p, 'name')}
+                    </div>
                   </td>
                   <td className="cell-editable">
-                    {px ? (
-                      <div className="ip-cell" title={px.error ?? `${px.label} · ${px.type}`}>
-                        <MapPin
-                          size={14}
-                          color={px.error ? 'var(--danger)' : px.ip ? 'var(--ok)' : 'var(--muted)'}
-                        />
-                        <div>
-                          <div>{px.ip ?? px.host}</div>
-                          <div className="muted small-text">
-                            {px.error ? t('pt.proxyErr') : px.country ? `${px.country} - ${countryName(px.country)}` : t('proxies.notChecked')}
+                    <div className="cell-flex">
+                      {px ? (
+                        <div className="ip-cell" title={px.error ?? `${px.label} · ${px.type}`}>
+                          <MapPin
+                            size={14}
+                            color={px.error ? 'var(--danger)' : px.ip ? 'var(--ok)' : 'var(--muted)'}
+                          />
+                          <div>
+                            <div>{px.ip ?? px.host}</div>
+                            <div className="muted small-text">
+                              {px.error ? t('pt.proxyErr') : px.country ? `${px.country} - ${countryName(px.country)}` : t('proxies.notChecked')}
+                            </div>
                           </div>
                         </div>
-                      </div>
-                    ) : (
-                      <span className="muted">{p.lab ? t('pt.noProxy') : t('pt.noProxyAssigned')}</span>
-                    )}
-                    {editIcon(p, 'proxy')}
+                      ) : (
+                        <span className="muted clip">{p.lab ? t('pt.noProxy') : t('pt.noProxyAssigned')}</span>
+                      )}
+                      {p.proxyId && (
+                        <button
+                          className={`cell-edit${checking.has(p.id) ? ' show' : ''}`}
+                          title={t('pt.checkProxy')}
+                          disabled={checking.has(p.id)}
+                          onClick={() => checkProxy(p)}
+                        >
+                          {checking.has(p.id) ? <Loader2 size={12} className="spin" /> : <Wifi size={12} />}
+                        </button>
+                      )}
+                      {editIcon(p, 'proxy')}
+                    </div>
                   </td>
                   <td className="cell-editable">
-                    {p.notes ? <div className="two-line" title={p.notes}>{p.notes}</div> : <span className="muted">—</span>}
-                    {editIcon(p, 'notes')}
+                    <div className="cell-flex">
+                      {p.notes ? <div className="two-line" title={p.notes}>{p.notes}</div> : <span className="muted clip">—</span>}
+                      {editIcon(p, 'notes')}
+                    </div>
                   </td>
                   <td>
                     {opened ? (
@@ -431,17 +603,21 @@ export default function ProfilesTab({ reloadTick, onCreate, onEdit }: Props) {
                       <span className="muted">—</span>
                     )}
                   </td>
-                  <td className="clip cell-editable">
-                    {p.tags.length ? (
-                      p.tags.map((tag) => (
-                        <span key={tag.id} className="tag">
-                          {tag.name}
-                        </span>
-                      ))
-                    ) : (
-                      <span className="muted">—</span>
-                    )}
-                    {editIcon(p, 'tags')}
+                  <td className="cell-editable">
+                    <div className="cell-flex">
+                      <span className="tag-list">
+                        {p.tags.length ? (
+                          p.tags.map((tag) => (
+                            <span key={tag.id} className="tag">
+                              {tag.name}
+                            </span>
+                          ))
+                        ) : (
+                          <span className="muted">—</span>
+                        )}
+                      </span>
+                      {editIcon(p, 'tags')}
+                    </div>
                   </td>
                   <td className="actions">
                     <div>
