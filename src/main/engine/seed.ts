@@ -219,6 +219,12 @@ export interface EffectiveFingerprint {
   language: string
   languages: string[]
   acceptLanguage: string
+  /**
+   * Lab dùng màn hình THẬT của máy host (không spoof screen): CSS media query (device-width)
+   * đọc màn hình thật ở tầng compositor, JS không ghi đè được — nếu spoof screen sẽ lệch với
+   * media query và bị phát hiện. Lab khớp host (giống timezone) nên để screen thật là nhất quán.
+   */
+  realScreen: boolean
   userAgentMetadata: {
     brands: Brand[]
     fullVersionList: Brand[]
@@ -260,6 +266,7 @@ export function effectiveFingerprint(
     language,
     languages,
     acceptLanguage: acceptLanguage(languages),
+    realScreen: ctx.lab,
     userAgentMetadata: {
       brands: chromeBrands(kernel, false),
       fullVersionList: chromeBrands(kernel, true),

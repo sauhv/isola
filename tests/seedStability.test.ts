@@ -135,8 +135,11 @@ describe('seed stability (SPEC-003 §13)', () => {
     expect(r.langs).toEqual(seed.languages)
     expect(r.cores).toBe(seed.hardware.cores)
     expect(r.mem).toBe(seed.hardware.memoryGb)
-    expect(r.screen.slice(0, 2)).toEqual([seed.screen.width, seed.screen.height])
-    expect(r.screen[3]).toBe(seed.screen.dpr)
+    // Lab dùng MÀN HÌNH THẬT của máy host (không spoof screen) để khớp CSS media query —
+    // xem effectiveFingerprint.realScreen. Tính ổn định của screen đã được kiểm ở runs[1/2] === runs[0].
+    // Nên không so screen với seed; chỉ xác nhận screen là số hợp lệ và nhất quán giữa các lần mở.
+    expect(r.screen[0]).toBeGreaterThan(0)
+    expect(r.screen[1]).toBeGreaterThan(0)
     expect(r.webgl).toBe(seed.webgl.renderer)
     expect(r.brands).toEqual(['Google Chrome/155', 'Chromium/155', 'Not(A:Brand/24'])
     expect(r.uaPlatform).toBe('Windows')

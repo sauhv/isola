@@ -25,6 +25,7 @@ export function buildPageScript(fp: EffectiveFingerprint): string {
       colorDepth: s.screen.colorDepth,
       dpr: s.screen.dpr
     },
+    realScreen: fp.realScreen,
     webgl: s.webgl,
     canvasNoise: s.canvasNoise,
     audioNoise: s.audioNoise,
@@ -213,15 +214,18 @@ getter(Navigator.prototype, 'language', () => langs[0]);
 if (C.doNotTrack !== null) { getter(Navigator.prototype, 'doNotTrack', () => C.doNotTrack); }
 
 // --- screen ---
-getter(Screen.prototype, 'width', () => C.screen.width);
-getter(Screen.prototype, 'height', () => C.screen.height);
-getter(Screen.prototype, 'availWidth', () => C.screen.availWidth);
-getter(Screen.prototype, 'availHeight', () => C.screen.availHeight);
-getter(Screen.prototype, 'availLeft', () => 0);
-getter(Screen.prototype, 'availTop', () => 0);
-getter(Screen.prototype, 'colorDepth', () => C.screen.colorDepth);
-getter(Screen.prototype, 'pixelDepth', () => C.screen.colorDepth);
-{
+// Lab (realScreen) dùng màn hình THẬT: không ghi đè screen/dpr. Lý do: CSS media query
+// (device-width/height, resolution) đọc màn hình thật ở tầng compositor mà JS không che được;
+// nếu spoof screen sẽ lệch với media query -> bị bắt. Để thật thì screen = media = window, nhất quán.
+if (!C.realScreen) {
+  getter(Screen.prototype, 'width', () => C.screen.width);
+  getter(Screen.prototype, 'height', () => C.screen.height);
+  getter(Screen.prototype, 'availWidth', () => C.screen.availWidth);
+  getter(Screen.prototype, 'availHeight', () => C.screen.availHeight);
+  getter(Screen.prototype, 'availLeft', () => 0);
+  getter(Screen.prototype, 'availTop', () => 0);
+  getter(Screen.prototype, 'colorDepth', () => C.screen.colorDepth);
+  getter(Screen.prototype, 'pixelDepth', () => C.screen.colorDepth);
   const d = Object.getOwnPropertyDescriptor(window, 'devicePixelRatio');
   if (d && d.get) {
     const g = Object.getOwnPropertyDescriptor({ get devicePixelRatio() { return C.screen.dpr; } }, 'devicePixelRatio').get;

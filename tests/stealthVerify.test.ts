@@ -102,6 +102,8 @@ describe('stealth verify (kernel thật)', () => {
         tz: Intl.DateTimeFormat().resolvedOptions().timeZone,
         locale: Intl.DateTimeFormat().resolvedOptions().locale,
         screen: {w: screen.width, h: screen.height, availH: screen.availHeight, depth: screen.colorDepth},
+        mediaW: (function(){for(var w=320;w<=6000;w++){if(matchMedia('(max-device-width:'+w+'px)').matches)return w;}return -1;})(),
+        mediaH: (function(){for(var h=240;h<=6000;h++){if(matchMedia('(max-device-height:'+h+'px)').matches)return h;}return -1;})(),
         webgl: gl(),
         voicesCount: (voices()||[]).length,
         voicesSample: (voices()||[]).slice(0,3),
@@ -134,9 +136,9 @@ describe('stealth verify (kernel thật)', () => {
       ['navigator.languages', expected.languages.join(','), (got.languages || []).join(','), (got.languages || []).join(',') === expected.languages.join(',')],
       ['hardwareConcurrency', expected.seed.hardware.cores, got.hardwareConcurrency, got.hardwareConcurrency === expected.seed.hardware.cores],
       ['Intl timezone', expected.timezone, got.tz, got.tz === expected.timezone],
-      ['screen.width', expected.seed.screen.width, got.screen.w, got.screen.w === expected.seed.screen.width],
-      ['screen.height', expected.seed.screen.height, got.screen.h, got.screen.h === expected.seed.screen.height],
       ['screen.colorDepth', 24, got.screen.depth, got.screen.depth === 24],
+      ['screen.w == CSS device-width', got.mediaW, got.screen.w, got.screen.w === got.mediaW],
+      ['screen.h == CSS device-height', got.mediaH, got.screen.h, got.screen.h === got.mediaH],
       ['WebGL vendor', expected.seed.webgl.vendor, got.webgl && got.webgl.vendor, !!got.webgl && got.webgl.vendor === expected.seed.webgl.vendor],
       ['WebGL renderer', expected.seed.webgl.renderer, got.webgl && got.webgl.renderer, !!got.webgl && got.webgl.renderer === expected.seed.webgl.renderer],
       ['Worker WebGL vendor', expected.seed.webgl.vendor, wgl.vendor, wgl.vendor === expected.seed.webgl.vendor],
@@ -160,8 +162,10 @@ describe('stealth verify (kernel thật)', () => {
     expect(got.languages).toEqual(expected.languages)
     expect(got.hardwareConcurrency).toBe(expected.seed.hardware.cores)
     expect(got.tz).toBe(expected.timezone)
-    expect(got.screen.w).toBe(expected.seed.screen.width)
-    expect(got.screen.h).toBe(expected.seed.screen.height)
+    // Nhat quan la cai quan trong: screen (JS) phai khop CSS media query (device-width/height),
+    // vi media query doc man hinh that o tang compositor, JS khong che duoc.
+    expect(got.screen.w).toBe(got.mediaW)
+    expect(got.screen.h).toBe(got.mediaH)
     expect(got.webgl).toBeTruthy()
     expect(got.webgl.vendor).toBe(expected.seed.webgl.vendor)
     expect(got.webgl.renderer).toBe(expected.seed.webgl.renderer)
