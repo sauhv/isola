@@ -119,6 +119,23 @@ export class FingerprintController {
           send('Emulation.setTimezoneOverride', { timezoneId: this.fp.timezone }),
           send('Emulation.setLocaleOverride', { locale: this.fp.language }),
           send('Emulation.setHardwareConcurrencyOverride', { hardwareConcurrency: this.fp.seed.hardware.cores }),
+          // Profile production (có proxy): ép screen + DPR ở tầng engine để CSS media query
+          // (device-width/height, resolution) khớp với screen khai báo. JS getter không che được
+          // media query — nếu chỉ spoof bằng JS thì screen lệch media và bị bắt. width/height=0 nên
+          // KHÔNG ghim viewport (innerWidth vẫn theo cửa sổ thật, không hỏng khi resize). Lab dùng
+          // màn hình thật (realScreen) nên không ép. availHeight vẫn do JS getter giữ (có mép taskbar).
+          ...(this.fp.realScreen
+            ? []
+            : [
+                send('Emulation.setDeviceMetricsOverride', {
+                  width: 0,
+                  height: 0,
+                  deviceScaleFactor: this.fp.seed.screen.dpr || 1,
+                  mobile: false,
+                  screenWidth: this.fp.seed.screen.width,
+                  screenHeight: this.fp.seed.screen.height
+                })
+              ]),
           // Toạ độ theo IP proxy để geolocation không lệch với IP (không ép khi là profile lab/không toạ độ).
           ...(this.geolocation ? [send('Emulation.setGeolocationOverride', this.geolocation)] : []),
           // iframe khác process và worker con của trang cũng phải dừng chờ.
