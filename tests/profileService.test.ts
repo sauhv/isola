@@ -208,4 +208,32 @@ describe('profileService nhân bản & tạo hàng loạt (Phase 5)', () => {
     expect(svc.cleanupOrphans()).toBe(0)
     expect(existsSync(paths.profile(dataRoot, p.id))).toBe(true)
   })
+
+  it('geolocation: mặc định auto; custom giữ toạ độ hợp lệ; block; đổi mode xoá toạ độ', () => {
+    // Mặc định = auto, không toạ độ.
+    const a = svc.create({ name: 'geo-auto' })
+    expect([a.geoMode, a.geoLat, a.geoLng]).toEqual(['auto', null, null])
+
+    // Custom: giữ toạ độ hợp lệ.
+    const c = svc.create({ name: 'geo-custom', geoMode: 'custom', geoLat: 21.03, geoLng: 105.85 })
+    expect([c.geoMode, c.geoLat, c.geoLng]).toEqual(['custom', 21.03, 105.85])
+
+    // Custom với toạ độ ngoài khoảng -> bỏ (null).
+    const bad = svc.create({ name: 'geo-bad', geoMode: 'custom', geoLat: 999, geoLng: 105.85 })
+    expect([bad.geoMode, bad.geoLat, bad.geoLng]).toEqual(['custom', null, 105.85])
+
+    // Block: không toạ độ.
+    const b = svc.create({ name: 'geo-block', geoMode: 'block', geoLat: 10, geoLng: 10 })
+    expect([b.geoMode, b.geoLat, b.geoLng]).toEqual(['block', null, null])
+
+    // Đổi custom -> auto xoá toạ độ; auto -> custom nhận toạ độ mới.
+    const u1 = svc.update(c.id, { geoMode: 'auto' })
+    expect([u1.geoMode, u1.geoLat, u1.geoLng]).toEqual(['auto', null, null])
+    const u2 = svc.update(c.id, { geoMode: 'custom', geoLat: -33.87, geoLng: 151.21 })
+    expect([u2.geoMode, u2.geoLat, u2.geoLng]).toEqual(['custom', -33.87, 151.21])
+
+    // Clone chép geolocation.
+    const [clone] = svc.clone(c.id, { count: 1, copyName: false, copyCookies: false, copyProxy: true })
+    expect([clone.geoMode, clone.geoLat, clone.geoLng]).toEqual(['custom', -33.87, 151.21])
+  })
 })

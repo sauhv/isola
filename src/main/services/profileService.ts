@@ -48,6 +48,9 @@ type ProfileRow = {
   seed_json: string
   catalog_id: string
   lab: number
+  geo_mode: string | null
+  geo_lat: number | null
+  geo_lng: number | null
   launch_args: string | null
   hw_accel: string | null
   notes: string | null
@@ -60,7 +63,7 @@ const SELECT_PROFILE = `
   SELECT p.id, p.serial, p.name, p.group_id, g.name AS group_name, p.start_urls, p.username,
          p.status, p.kernel, p.proxy_id, x.host AS proxy_host, x.label AS proxy_label, x.type AS proxy_type,
          x.last_check_ip AS proxy_ip, x.last_check_country AS proxy_country, x.last_check_error AS proxy_error,
-         p.platform_label, p.lab, p.launch_args, p.hw_accel, p.notes, p.deleted_at, p.created_at, p.updated_at,
+         p.platform_label, p.lab, p.geo_mode, p.geo_lat, p.geo_lng, p.launch_args, p.hw_accel, p.notes, p.deleted_at, p.created_at, p.updated_at,
          p.fingerprint_id, f.seed_json, f.catalog_id,
          (SELECT MAX(a.at) FROM audit_log a WHERE a.profile_id = p.id AND a.action = 'open') AS last_opened_at
   FROM profiles p
@@ -76,6 +79,22 @@ function now(): string {
 function normalizeLaunchArgs(v: string | null | undefined): string | null {
   const t = (v ?? '').trim()
   return t ? t : null
+}
+
+/**
+ * Chuẩn hoá geolocation: mode hợp lệ (mặc định 'auto'); toạ độ chỉ giữ khi mode='custom' và nằm
+ * trong khoảng hợp lệ (lat ±90, lng ±180), ngoài ra null. DB lưu NULL cho mode 'auto' (gọn + tương thích cũ).
+ */
+function normalizeGeo(input: { geoMode?: string | null; geoLat?: number | null; geoLng?: number | null }): {
+  mode: string | null
+  lat: number | null
+  lng: number | null
+} {
+  const mode = input.geoMode === 'custom' || input.geoMode === 'block' ? input.geoMode : 'auto'
+  if (mode !== 'custom') return { mode: mode === 'auto' ? null : mode, lat: null, lng: null }
+  const lat = typeof input.geoLat === 'number' && Number.isFinite(input.geoLat) && Math.abs(input.geoLat) <= 90 ? input.geoLat : null
+  const lng = typeof input.geoLng === 'number' && Number.isFinite(input.geoLng) && Math.abs(input.geoLng) <= 180 ? input.geoLng : null
+  return { mode: 'custom', lat, lng }
 }
 
 function isUniqueViolation(err: unknown): boolean {
@@ -137,6 +156,7 @@ export class ProfileService {
 
     const id = randomUUID()
     const ts = now()
+    const geo = normalizeGeo(input)
     try {
       this.db.transaction(() => {
         const { next } = this.db.prepare('SELECT COALESCE(MAX(serial), 0) + 1 AS next FROM profiles').get() as {
@@ -148,8 +168,8 @@ export class ProfileService {
           .run(fingerprintId, JSON.stringify(fp.seed), fp.catalogId, ts)
         this.db
           .prepare(
-            `INSERT INTO profiles (id, serial, name, group_id, proxy_id, start_urls, username, kernel, fingerprint_id, lab, launch_args, hw_accel, notes, platform_label, created_at, updated_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+            `INSERT INTO profiles (id, serial, name, group_id, proxy_id, start_urls, username, kernel, fingerprint_id, lab, geo_mode, geo_lat, geo_lng, launch_args, hw_accel, notes, platform_label, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
           )
           .run(
             id,
@@ -162,6 +182,9 @@ export class ProfileService {
             kernel,
             fingerprintId,
             input.lab ? 1 : 0,
+            geo.mode,
+            geo.lat,
+            geo.lng,
             normalizeLaunchArgs(input.launchArgs),
             input.hwAccel === 'off' ? 'off' : null,
             input.notes ?? null,
@@ -198,6 +221,9 @@ export class ProfileService {
           platform: src.platform,
           // Không chép proxy → bắt buộc là profile lab (mở được khi chưa gán proxy).
           lab: opts.copyProxy ? src.lab : true,
+          geoMode: src.geoMode,
+          geoLat: src.geoLat,
+          geoLng: src.geoLng,
           launchArgs: src.launchArgs,
           hwAccel: src.hwAccel,
           kernel: src.kernel
@@ -268,6 +294,16 @@ export class ProfileService {
     if (patch.notes !== undefined) set('notes', patch.notes)
     if (patch.platform !== undefined) set('platform_label', patch.platform?.trim() || null)
     if (patch.lab !== undefined) set('lab', patch.lab ? 1 : 0)
+    if (patch.geoMode !== undefined || patch.geoLat !== undefined || patch.geoLng !== undefined) {
+      const geo = normalizeGeo({
+        geoMode: patch.geoMode !== undefined ? patch.geoMode : current.geoMode,
+        geoLat: patch.geoLat !== undefined ? patch.geoLat : current.geoLat,
+        geoLng: patch.geoLng !== undefined ? patch.geoLng : current.geoLng
+      })
+      set('geo_mode', geo.mode)
+      set('geo_lat', geo.lat)
+      set('geo_lng', geo.lng)
+    }
     if (patch.launchArgs !== undefined) set('launch_args', normalizeLaunchArgs(patch.launchArgs))
     if (patch.hwAccel !== undefined) set('hw_accel', patch.hwAccel === 'off' ? 'off' : null)
     set('updated_at', now())
@@ -561,6 +597,9 @@ export class ProfileService {
         return seed.version === 1 ? { catalogId: r.catalog_id, seed } : null
       })(),
       lab: r.lab === 1,
+      geoMode: r.geo_mode === 'custom' || r.geo_mode === 'block' ? r.geo_mode : 'auto',
+      geoLat: r.geo_lat,
+      geoLng: r.geo_lng,
       launchArgs: r.launch_args,
       hwAccel: (r.hw_accel as 'off' | null) ?? null,
       notes: r.notes,

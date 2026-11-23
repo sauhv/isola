@@ -48,8 +48,8 @@ export class FingerprintController {
     private readonly cdp: CdpPipe,
     private readonly fp: EffectiveFingerprint,
     titleLabel?: string,
-    /** Toạ độ theo IP proxy để navigator.geolocation khớp IP (null = dùng thật). */
-    private readonly geolocation?: { latitude: number; longitude: number; accuracy: number } | null
+    /** Geolocation: toạ độ để ghi đè, 'block' = chặn (vị trí không khả dụng), null = dùng thật. */
+    private readonly geolocation?: { latitude: number; longitude: number; accuracy: number } | 'block' | null
   ) {
     this.pageScript = buildPageScript(fp)
     this.workerScript = buildWorkerScript(fp)
@@ -136,8 +136,13 @@ export class FingerprintController {
                   screenHeight: this.fp.seed.screen.height
                 })
               ]),
-          // Toạ độ theo IP proxy để geolocation không lệch với IP (không ép khi là profile lab/không toạ độ).
-          ...(this.geolocation ? [send('Emulation.setGeolocationOverride', this.geolocation)] : []),
+          // Geolocation: 'block' → gọi override không tham số (vị trí không khả dụng, getCurrentPosition lỗi);
+          // toạ độ → ép theo toạ độ; null → không đụng (dùng vị trí thật của máy).
+          ...(this.geolocation === 'block'
+            ? [send('Emulation.setGeolocationOverride', {})]
+            : this.geolocation
+              ? [send('Emulation.setGeolocationOverride', this.geolocation)]
+              : []),
           // iframe khác process và worker con của trang cũng phải dừng chờ.
           send('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: true, flatten: true })
         ])

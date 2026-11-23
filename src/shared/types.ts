@@ -90,6 +90,11 @@ export interface Profile {
   /** null với profile tạo trước Phase 4 (seed được sinh bù ở lần mở đầu tiên). */
   fingerprint: ProfileFingerprint | null
   lab: boolean
+  /** Geolocation: 'auto' = theo IP proxy (mặc định), 'custom' = toạ độ tự nhập, 'block' = chặn. */
+  geoMode: 'auto' | 'custom' | 'block'
+  /** Toạ độ tự nhập khi geoMode = 'custom' (ngoài ra null). */
+  geoLat: number | null
+  geoLng: number | null
   /** Cờ Chrome thêm do người dùng tự nhập (mỗi cờ một dòng/khoảng trắng). */
   launchArgs: string | null
   /** Tăng tốc phần cứng: 'off' = tắt GPU (--disable-gpu); null/'default' = để nguyên. */
@@ -117,6 +122,9 @@ export interface ProfileInput {
   notes?: string | null
   platform?: string | null
   lab?: boolean
+  geoMode?: 'auto' | 'custom' | 'block'
+  geoLat?: number | null
+  geoLng?: number | null
   launchArgs?: string | null
   hwAccel?: 'default' | 'off' | null
   kernel?: string
@@ -277,6 +285,20 @@ export interface DownloadProgress {
   totalBytes: number
 }
 
+export type UidStatus = 'live' | 'die' | 'error'
+
+export interface UidCheckResult {
+  uid: string
+  status: UidStatus
+  /** Lý do die/error; rỗng khi live. */
+  detail: string
+}
+
+export interface UidCheckProgress {
+  done: number
+  total: number
+}
+
 export type ExtensionScope = 'all' | 'groups' | 'profiles'
 
 export interface Extension {
@@ -407,4 +429,9 @@ export interface IsolaApi {
   onProfileStatus(cb: (e: ProfileStatusEvent) => void): () => void
   onKernelProgress(cb: (e: KernelProgress) => void): () => void
   onGeoProgress(cb: (e: DownloadProgress) => void): () => void
+  uidCheck: {
+    /** Tách UID từ văn bản dán vào rồi check live/die. */
+    run(text: string): Promise<Result<UidCheckResult[]>>
+  }
+  onUidCheckProgress(cb: (e: UidCheckProgress) => void): () => void
 }

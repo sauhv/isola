@@ -86,6 +86,9 @@ export default function ProfileFormPage({ profile, onClose, onSaved }: Props) {
   const [cookies, setCookies] = useState('')
   const [launchArgs, setLaunchArgs] = useState(profile?.launchArgs ?? '')
   const [hwAccel, setHwAccel] = useState<'default' | 'off'>(profile?.hwAccel === 'off' ? 'off' : 'default')
+  const [geoMode, setGeoMode] = useState<'auto' | 'custom' | 'block'>(profile?.geoMode ?? 'auto')
+  const [geoLat, setGeoLat] = useState(profile?.geoLat != null ? String(profile.geoLat) : '')
+  const [geoLng, setGeoLng] = useState(profile?.geoLng != null ? String(profile.geoLng) : '')
 
   // ---- cookie đã tự sao lưu (giống AdsPower) ----
   const [cookieBackup, setCookieBackup] = useState<{ count: number; updatedAt: string; json: string } | null>(null)
@@ -305,6 +308,9 @@ export default function ProfileFormPage({ profile, onClose, onSaved }: Props) {
         username: username.trim() || null,
         notes: notes.trim() || null,
         lab: effectiveLab,
+        geoMode,
+        geoLat: geoMode === 'custom' && geoLat.trim() !== '' ? Number(geoLat) : null,
+        geoLng: geoMode === 'custom' && geoLng.trim() !== '' ? Number(geoLng) : null,
         launchArgs: launchArgs.trim() || null,
         hwAccel,
         ...(cookies.trim() ? { cookies } : {})
@@ -649,11 +655,43 @@ export default function ProfileFormPage({ profile, onClose, onSaved }: Props) {
             <div className="row-field">
               <span className="row-label">{t('pf.geolocation')}</span>
               <div className="seg">
-                <button className="active">{t('pf.byIP')}</button>
-                <button onClick={() => notYet(t('pf.customLocation'))}>{t('common.custom')}</button>
-                <button onClick={() => notYet(t('pf.blockLocation'))}>{t('pf.block')}</button>
+                <button type="button" className={geoMode === 'auto' ? 'active' : undefined} onClick={() => setGeoMode('auto')}>
+                  {t('pf.byIP')}
+                </button>
+                <button type="button" className={geoMode === 'custom' ? 'active' : undefined} onClick={() => setGeoMode('custom')}>
+                  {t('common.custom')}
+                </button>
+                <button type="button" className={geoMode === 'block' ? 'active' : undefined} onClick={() => setGeoMode('block')}>
+                  {t('pf.block')}
+                </button>
               </div>
             </div>
+            {geoMode === 'custom' && (
+              <div className="row-field">
+                <span className="row-label" />
+                <div className="geo-coords">
+                  <input
+                    type="number"
+                    step="any"
+                    min={-90}
+                    max={90}
+                    value={geoLat}
+                    onChange={(e) => setGeoLat(e.target.value)}
+                    placeholder={t('pf.geoLat')}
+                  />
+                  <input
+                    type="number"
+                    step="any"
+                    min={-180}
+                    max={180}
+                    value={geoLng}
+                    onChange={(e) => setGeoLng(e.target.value)}
+                    placeholder={t('pf.geoLng')}
+                  />
+                </div>
+              </div>
+            )}
+            {geoMode === 'block' && <span className="hint">{t('pf.geoBlockHint')}</span>}
             <div className="row-field">
               <span className="row-label">{t('pf.displayLang')}</span>
               <div className="seg">

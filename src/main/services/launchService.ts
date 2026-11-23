@@ -208,9 +208,14 @@ export class LaunchService extends EventEmitter {
         // Gắn fingerprint vào mọi tab/worker trước khi bất kỳ trang thật nào chạy.
         // Gắn tên profile vào tiêu đề cửa sổ nếu người dùng bật (để biết cửa sổ nào là profile nào).
         const labelWindows = getSetting(this.db, 'labelWindows') === '1'
-        // Geolocation khớp IP proxy (chỉ profile production có proxy + tra được toạ độ).
-        let geolocation: { latitude: number; longitude: number; accuracy: number } | null = null
-        if (!profile.lab && proxyIp && this.geo) {
+        // Geolocation: 'block' = chặn (vị trí không khả dụng), 'custom' = toạ độ tự nhập,
+        // 'auto' = khớp IP proxy (chỉ profile production có proxy + tra được toạ độ).
+        let geolocation: { latitude: number; longitude: number; accuracy: number } | 'block' | null = null
+        if (profile.geoMode === 'block') {
+          geolocation = 'block'
+        } else if (profile.geoMode === 'custom' && profile.geoLat != null && profile.geoLng != null) {
+          geolocation = { latitude: profile.geoLat, longitude: profile.geoLng, accuracy: 50 }
+        } else if (!profile.lab && proxyIp && this.geo) {
           const g = this.geo.lookup(proxyIp)
           if (g && typeof g.latitude === 'number' && typeof g.longitude === 'number') {
             geolocation = { latitude: g.latitude, longitude: g.longitude, accuracy: 50 }

@@ -1022,6 +1022,17 @@ td.actions {
   color: var(--text);
 }
 
+.geo-coords {
+  display: flex;
+  gap: 8px;
+  flex: 1;
+}
+
+.geo-coords input {
+  flex: 1;
+  min-width: 0;
+}
+
 .overview {
   position: sticky;
   top: 0;
