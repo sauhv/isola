@@ -236,4 +236,23 @@ describe('profileService nhân bản & tạo hàng loạt (Phase 5)', () => {
     const [clone] = svc.clone(c.id, { count: 1, copyName: false, copyCookies: false, copyProxy: true })
     expect([clone.geoMode, clone.geoLat, clone.geoLng]).toEqual(['custom', -33.87, 151.21])
   })
+
+  it('webgpuMode: mặc định match; lưu real/off; đổi mode; clone chép', () => {
+    const a = svc.create({ name: 'gpu-default' })
+    expect(a.webgpuMode).toBe('match')
+
+    const r = svc.create({ name: 'gpu-real', webgpuMode: 'real' })
+    expect(r.webgpuMode).toBe('real')
+
+    const o = svc.create({ name: 'gpu-off', webgpuMode: 'off' })
+    expect(o.webgpuMode).toBe('off')
+
+    // Giá trị lạ -> về match.
+    const x = svc.create({ name: 'gpu-bad', webgpuMode: 'xyz' as 'match' })
+    expect(x.webgpuMode).toBe('match')
+
+    expect(svc.update(r.id, { webgpuMode: 'off' }).webgpuMode).toBe('off')
+    const [clone] = svc.clone(o.id, { count: 1, copyName: false, copyCookies: false, copyProxy: true })
+    expect(clone.webgpuMode).toBe('off')
+  })
 })

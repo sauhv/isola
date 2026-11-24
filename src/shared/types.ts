@@ -95,6 +95,8 @@ export interface Profile {
   /** Toạ độ tự nhập khi geoMode = 'custom' (ngoài ra null). */
   geoLat: number | null
   geoLng: number | null
+  /** WebGPU: 'match' = adapter khớp WebGL (mặc định), 'real' = GPU thật, 'off' = tắt navigator.gpu. */
+  webgpuMode: 'match' | 'real' | 'off'
   /** Cờ Chrome thêm do người dùng tự nhập (mỗi cờ một dòng/khoảng trắng). */
   launchArgs: string | null
   /** Tăng tốc phần cứng: 'off' = tắt GPU (--disable-gpu); null/'default' = để nguyên. */
@@ -125,6 +127,7 @@ export interface ProfileInput {
   geoMode?: 'auto' | 'custom' | 'block'
   geoLat?: number | null
   geoLng?: number | null
+  webgpuMode?: 'match' | 'real' | 'off'
   launchArgs?: string | null
   hwAccel?: 'default' | 'off' | null
   kernel?: string

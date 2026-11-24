@@ -115,6 +115,27 @@ describe('seed', () => {
     expect(wsrc).toContain('0x9246')
     expect(wsrc).toContain('WebGL2RenderingContext')
   })
+
+  it('WebGPU theo chế độ: match ghi đè adapter, real không đụng, off xoá gpu', () => {
+    const { catalogId, seed } = generateSeed(win, kernel)
+    const base = { lab: true, proxyTimezone: null, proxyCountry: null } as const
+    const match = buildPageScript(effectiveFingerprint(catalogId, seed, { ...base, webgpuMode: 'match' }))
+    const real = buildPageScript(effectiveFingerprint(catalogId, seed, { ...base, webgpuMode: 'real' }))
+    const off = buildPageScript(effectiveFingerprint(catalogId, seed, { ...base, webgpuMode: 'off' }))
+    const offW = buildWorkerScript(effectiveFingerprint(catalogId, seed, { ...base, webgpuMode: 'off' }))
+
+    // Chế độ rẽ nhánh lúc chạy theo C.webgpuMode, nên kiểm giá trị config nhúng vào script.
+    expect(match).toContain('"webgpuMode":"match"')
+    expect(real).toContain('"webgpuMode":"real"')
+    expect(off).toContain('"webgpuMode":"off"')
+    expect(offW).toContain('"webgpuMode":"off"')
+    // Cả hai nhánh xử lý đều có mặt trong template (match ghi đè adapter, off xoá gpu).
+    expect(match).toContain('GPUAdapterInfo.prototype')
+    expect(off).toContain('delete Navigator.prototype.gpu')
+    expect(offW).toContain('delete WorkerNavigator.prototype.gpu')
+    // Mọi chế độ vẫn là JS hợp lệ.
+    for (const s of [match, real, off, offW]) expect(() => new Function(s)).not.toThrow()
+  })
 })
 
 describe('cookies', () => {

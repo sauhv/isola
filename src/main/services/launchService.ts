@@ -143,7 +143,8 @@ export class LaunchService extends EventEmitter {
         lab: profile.lab,
         proxyTimezone,
         proxyCountry,
-        hostTimezone: hostTimezone()
+        hostTimezone: hostTimezone(),
+        webgpuMode: profile.webgpuMode
       })
 
       const userDataDir = paths.userData(this.dataRoot, id)

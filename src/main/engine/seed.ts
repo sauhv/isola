@@ -225,6 +225,8 @@ export interface EffectiveFingerprint {
    * media query và bị phát hiện. Lab khớp host (giống timezone) nên để screen thật là nhất quán.
    */
   realScreen: boolean
+  /** Chế độ WebGPU: 'match' = khớp WebGL, 'real' = GPU thật, 'off' = tắt navigator.gpu. */
+  webgpuMode: 'match' | 'real' | 'off'
   userAgentMetadata: {
     brands: Brand[]
     fullVersionList: Brand[]
@@ -247,7 +249,13 @@ export interface EffectiveFingerprint {
 export function effectiveFingerprint(
   catalogId: string,
   seed: Seed,
-  ctx: { lab: boolean; proxyTimezone: string | null; proxyCountry: string | null; hostTimezone?: string | null }
+  ctx: {
+    lab: boolean
+    proxyTimezone: string | null
+    proxyCountry: string | null
+    hostTimezone?: string | null
+    webgpuMode?: 'match' | 'real' | 'off'
+  }
 ): EffectiveFingerprint {
   const catalog = findCatalogEntry(catalogId)
   if (!catalog) throw new SeedError(`Thiết bị "${catalogId}" không có trong catalog`)
@@ -267,6 +275,7 @@ export function effectiveFingerprint(
     languages,
     acceptLanguage: acceptLanguage(languages),
     realScreen: ctx.lab,
+    webgpuMode: ctx.webgpuMode ?? 'match',
     userAgentMetadata: {
       brands: chromeBrands(kernel, false),
       fullVersionList: chromeBrands(kernel, true),

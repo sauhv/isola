@@ -89,6 +89,7 @@ export default function ProfileFormPage({ profile, onClose, onSaved }: Props) {
   const [geoMode, setGeoMode] = useState<'auto' | 'custom' | 'block'>(profile?.geoMode ?? 'auto')
   const [geoLat, setGeoLat] = useState(profile?.geoLat != null ? String(profile.geoLat) : '')
   const [geoLng, setGeoLng] = useState(profile?.geoLng != null ? String(profile.geoLng) : '')
+  const [webgpuMode, setWebgpuMode] = useState<'match' | 'real' | 'off'>(profile?.webgpuMode ?? 'match')
 
   // ---- cookie đã tự sao lưu (giống AdsPower) ----
   const [cookieBackup, setCookieBackup] = useState<{ count: number; updatedAt: string; json: string } | null>(null)
@@ -311,6 +312,7 @@ export default function ProfileFormPage({ profile, onClose, onSaved }: Props) {
         geoMode,
         geoLat: geoMode === 'custom' && geoLat.trim() !== '' ? Number(geoLat) : null,
         geoLng: geoMode === 'custom' && geoLng.trim() !== '' ? Number(geoLng) : null,
+        webgpuMode,
         launchArgs: launchArgs.trim() || null,
         hwAccel,
         ...(cookies.trim() ? { cookies } : {})
@@ -827,9 +829,15 @@ export default function ProfileFormPage({ profile, onClose, onSaved }: Props) {
             <div className="row-field">
               <span className="row-label">WebGPU</span>
               <div className="seg">
-                <button className="active">{t('pf.webgpuByWebgl')}</button>
-                <button onClick={() => notYet('WebGPU Real')}>{t('pf.real')}</button>
-                <button onClick={() => notYet('WebGPU Disabled')}>{t('pf.off')}</button>
+                <button type="button" className={webgpuMode === 'match' ? 'active' : undefined} onClick={() => setWebgpuMode('match')}>
+                  {t('pf.webgpuByWebgl')}
+                </button>
+                <button type="button" className={webgpuMode === 'real' ? 'active' : undefined} onClick={() => setWebgpuMode('real')}>
+                  {t('pf.real')}
+                </button>
+                <button type="button" className={webgpuMode === 'off' ? 'active' : undefined} onClick={() => setWebgpuMode('off')}>
+                  {t('pf.off')}
+                </button>
               </div>
             </div>
             <div className="row-field">

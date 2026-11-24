@@ -26,6 +26,7 @@ export function buildPageScript(fp: EffectiveFingerprint): string {
       dpr: s.screen.dpr
     },
     realScreen: fp.realScreen,
+    webgpuMode: fp.webgpuMode,
     webgl: s.webgl,
     canvasNoise: s.canvasNoise,
     audioNoise: s.audioNoise,
@@ -52,6 +53,8 @@ export function buildWorkerScript(fp: EffectiveFingerprint): string {
     memory: fp.seed.hardware.memoryGb,
     languages: fp.languages,
     webgl: fp.seed.webgl,
+    webgpuMode: fp.webgpuMode,
+    webgpu: webgpuFor(fp.seed.webgl),
     uaData: uaDataConfig(fp)
   }
   return `(() => {
@@ -73,6 +76,15 @@ for (const P of [globalThis.WebGLRenderingContext, globalThis.WebGL2RenderingCon
     if (p === 0x9246) return C.webgl.renderer;
     return orig.apply(this, arguments);
   });
+}
+// WebGPU trong worker: khớp trang chính (off = xoá gpu; match = adapter khớp WebGL; real = để nguyên).
+if (C.webgpuMode === 'off') {
+  try { delete WorkerNavigator.prototype.gpu; } catch (e) {}
+} else if (C.webgpuMode !== 'real' && typeof GPUAdapterInfo !== 'undefined') {
+  getter(GPUAdapterInfo.prototype, 'vendor', () => C.webgpu.vendor);
+  getter(GPUAdapterInfo.prototype, 'architecture', () => C.webgpu.architecture);
+  getter(GPUAdapterInfo.prototype, 'device', () => C.webgpu.device);
+  getter(GPUAdapterInfo.prototype, 'description', () => C.webgpu.description);
 }
 ${UA_DATA}
 })();`
@@ -370,8 +382,13 @@ if (typeof SpeechSynthesis !== 'undefined' && typeof SpeechSynthesisVoice !== 'u
   method(SpeechSynthesis.prototype, 'getVoices', () => function () { return voices.slice(); });
 }
 
-// --- WebGPU: adapter.info khớp họ GPU của WebGL (không lộ GPU thật) ---
-if (typeof GPUAdapterInfo !== 'undefined') {
+// --- WebGPU ---
+// 'off': tắt hẳn (xoá navigator.gpu, feature-detect ra false).
+// 'real': không đụng — để lộ adapter thật của máy.
+// 'match' (mặc định): adapter.info khớp họ GPU của WebGL (không lộ GPU thật).
+if (C.webgpuMode === 'off') {
+  try { delete Navigator.prototype.gpu; } catch (e) {}
+} else if (C.webgpuMode !== 'real' && typeof GPUAdapterInfo !== 'undefined') {
   getter(GPUAdapterInfo.prototype, 'vendor', () => C.webgpu.vendor);
   getter(GPUAdapterInfo.prototype, 'architecture', () => C.webgpu.architecture);
   getter(GPUAdapterInfo.prototype, 'device', () => C.webgpu.device);
