@@ -56,10 +56,12 @@ export const Channels = {
   extensionsRemove: 'extensions:remove',
   extensionsCheckUpdates: 'extensions:check-updates',
   extensionsUpdateFromStore: 'extensions:update-from-store',
+  uidCheckRun: 'uid-check:run',
   // main → renderer
   evtProfileStatus: 'evt:profile-status',
   evtKernelProgress: 'evt:kernel-progress',
-  evtGeoProgress: 'evt:geo-progress'
+  evtGeoProgress: 'evt:geo-progress',
+  evtUidCheckProgress: 'evt:uid-check-progress'
 } as const
 
 export type { Result } from '../../shared/types'

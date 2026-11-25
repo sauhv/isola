@@ -10,6 +10,7 @@ import { CookieParseError, parseCookies, type CookieParam } from '../engine/cook
 import { DEFAULT_KERNEL_ID, findSupportedKernel } from '../engine/kernels'
 import { compatibleEntries } from '../engine/catalog'
 import { generateSeed, SeedError } from '../engine/seed'
+import { checkUids, MAX_UIDS, parseUids } from '../engine/uidCheck'
 import type { CookieService } from '../services/cookieService'
 import type { KernelService } from '../services/kernelService'
 import type { ExtensionService } from '../services/extensionService'
@@ -428,6 +429,15 @@ export function registerIpc(s: Services): void {
   handle(Channels.extensionsRemove, [extId], (eid) => (s.extensions.remove(eid), null))
   handle(Channels.extensionsCheckUpdates, [], () => s.extensions.checkUpdates())
   handle(Channels.extensionsUpdateFromStore, [extId], (eid) => s.extensions.updateFromStore(eid))
+
+  handle(Channels.uidCheckRun, [z.string().max(2_000_000)], (text) => {
+    const uids = parseUids(text)
+    if (uids.length === 0) throw new IsolaError('UID_NONE')
+    if (uids.length > MAX_UIDS) throw new IsolaError('UID_TOO_MANY', String(MAX_UIDS))
+    return checkUids(uids, {
+      onProgress: (done, total) => s.window()?.webContents.send(Channels.evtUidCheckProgress, { done, total })
+    })
+  })
 
   s.launcher.on('status', (e) => s.window()?.webContents.send(Channels.evtProfileStatus, e))
 }

@@ -1,6 +1,6 @@
 'use client'
 
-import { ChevronLeft, ChevronRight, Cpu, Globe, History, LayoutList, Plus, Puzzle, Settings } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Cpu, Globe, History, LayoutList, Plus, Puzzle, Settings, UserCheck } from 'lucide-react'
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import LangSwitcher from './components/LangSwitcher'
 import ToastHost from './components/ToastHost'
@@ -12,15 +12,17 @@ import KernelsPage from './views/KernelsPage'
 import ProfilesPage from './views/ProfilesPage'
 import ProxiesPage from './views/ProxiesPage'
 import SettingsPage from './views/SettingsPage'
+import UidCheckPage from './views/UidCheckPage'
 
 // Các màn nằm trong src/renderer/views (không dùng tên `pages` vì Next.js coi đó là Pages Router).
-export type Page = 'profiles' | 'proxies' | 'extensions' | 'kernels' | 'activity' | 'settings'
+export type Page = 'profiles' | 'proxies' | 'extensions' | 'kernels' | 'activity' | 'settings' | 'uidcheck'
 
 // Nhãn điều hướng là thuật ngữ giữ nguyên ở cả hai ngôn ngữ.
 const NAV: { id: Page; label: string; icon: ReactNode }[] = [
   { id: 'profiles', label: 'Profile', icon: <LayoutList size={18} /> },
   { id: 'proxies', label: 'Proxy', icon: <Globe size={18} /> },
-  { id: 'extensions', label: 'Extension', icon: <Puzzle size={18} /> }
+  { id: 'extensions', label: 'Extension', icon: <Puzzle size={18} /> },
+  { id: 'uidcheck', label: 'Check via', icon: <UserCheck size={18} /> }
 ]
 
 export default function App() {
@@ -132,6 +134,7 @@ export default function App() {
         {page === 'kernels' && <KernelsPage />}
         {page === 'activity' && <ActivityPage />}
         {page === 'settings' && <SettingsPage />}
+        {page === 'uidcheck' && <UidCheckPage />}
       </main>
       <ToastHost />
     </div>

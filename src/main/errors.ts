@@ -28,6 +28,8 @@ export type ErrorCode =
   | 'EXT_NOT_STORE'
   | 'EXT_PATH_INVALID'
   | 'BUNDLE_INVALID'
+  | 'UID_NONE'
+  | 'UID_TOO_MANY'
   | 'INTERNAL'
 
 export class IsolaError extends Error {

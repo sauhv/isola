@@ -194,6 +194,8 @@ addDict({
 addDict({
   // ---- thông báo lỗi (base; phần chi tiết sau dấu ":" do backend sinh) ----
   'err.NOT_FOUND': ['Không tìm thấy.', 'Not found.'],
+  'err.UID_NONE': ['Không tìm thấy UID nào trong danh sách.', 'No UID found in the list.'],
+  'err.UID_TOO_MANY': ['Quá nhiều UID, tối đa mỗi lần', 'Too many UIDs, max per run'],
   'err.NAME_TAKEN': ['Tên này đã được dùng.', 'This name is already in use.'],
   'err.ALREADY_RUNNING': ['Profile đang chạy.', 'Profile is already running.'],
   'err.PROFILE_RUNNING': ['Hãy đóng profile trước.', 'Please close the profile first.'],
@@ -420,4 +422,23 @@ addDict({
   'bc.errProxy': ['Chọn ít nhất một proxy để gán xoay vòng.', 'Select at least one proxy for round-robin.'],
   'bc.confirmNoProxy': ['Không gán proxy: các profile này là profile lab (mở bằng IP máy). Tiếp tục?', 'No proxy assigned: these are lab profiles (open with the machine IP). Continue?'],
   'bc.doneErrors': ['Đã tạo {c}/{n} profile. {e} lỗi (vd dòng {i}: {r}).', 'Created {c}/{n} profiles. {e} errors (e.g. row {i}: {r}).']
+})
+
+addDict({
+  // ---- check via ----
+  'uid.nav': ['Check via', 'Check via'],
+  'uid.title': ['Check via live / die', 'Check via live / die'],
+  'uid.note': [
+    'Dán UID (mỗi dòng một via; nhận cả dòng uid|pass|2fa… hoặc link profile.php?id=…). Check qua ảnh đại diện công khai, không cần đăng nhập. Chỉ áp dụng cho via (tài khoản cá nhân) và page; ID Business Manager không check được theo cách này.',
+    'Paste UIDs (one account per line; uid|pass|2fa… lines and profile.php?id=… links work too). Checked via the public profile picture, no login needed. Works for personal accounts and pages; Business Manager IDs cannot be checked this way.'
+  ],
+  'uid.input': ['Danh sách UID', 'UID list'],
+  'uid.found': ['{n} UID', '{n} UIDs'],
+  'uid.run': ['Check', 'Check'],
+  'uid.running': ['Đang check {d}/{n}…', 'Checking {d}/{n}…'],
+  'uid.copy': ['Sao chép', 'Copy'],
+  'uid.copied': ['Đã sao chép {n} UID', 'Copied {n} UIDs'],
+  'uid.export': ['Xuất CSV', 'Export CSV'],
+  'uid.empty': ['Chưa có', 'None yet'],
+  'uid.recheck': ['Check lại mục Error', 'Recheck errors']
 })

@@ -90,7 +90,11 @@ const api: IsolaApi = {
   },
   onProfileStatus: (cb) => subscribe(Channels.evtProfileStatus, cb),
   onKernelProgress: (cb) => subscribe(Channels.evtKernelProgress, cb),
-  onGeoProgress: (cb) => subscribe(Channels.evtGeoProgress, cb)
+  onGeoProgress: (cb) => subscribe(Channels.evtGeoProgress, cb),
+  uidCheck: {
+    run: (text) => invoke(Channels.uidCheckRun, text)
+  },
+  onUidCheckProgress: (cb) => subscribe(Channels.evtUidCheckProgress, cb)
 }
 
 contextBridge.exposeInMainWorld('isola', api)
