@@ -19,6 +19,7 @@ export const Channels = {
   profilesStart: 'profiles:start',
   profilesStop: 'profiles:stop',
   profilesSetFingerprint: 'profiles:set-fingerprint',
+  profilesUpgradeKernel: 'profiles:upgrade-kernel',
   profilesClone: 'profiles:clone',
   profilesCreateMany: 'profiles:create-many',
   profilesArrange: 'profiles:arrange',

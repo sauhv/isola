@@ -352,6 +352,8 @@ export interface IsolaApi {
     stop(id: string): Promise<Result<null>>
     /** Đổi fingerprint có chủ đích (audit seed_rotate). */
     setFingerprint(id: string, fp: ProfileFingerprint): Promise<Result<Profile>>
+    /** Nâng kernel: đổi profile sang kernel major cao hơn, giữ nguyên thiết bị (audit kernel_upgrade). */
+    upgradeKernel(id: string, kernelId: string): Promise<Result<Profile>>
     /** Nhân bản profile theo tùy chọn (số lượng, group, chép tên/cookie/proxy). Trả danh sách bản tạo. */
     clone(id: string, opts: CloneOptions): Promise<Result<Profile[]>>
     /** Tạo nhiều profile theo mẫu. */

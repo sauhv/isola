@@ -30,6 +30,7 @@ export type ErrorCode =
   | 'BUNDLE_INVALID'
   | 'UID_NONE'
   | 'UID_TOO_MANY'
+  | 'KERNEL_NOT_NEWER'
   | 'INTERNAL'
 
 export class IsolaError extends Error {

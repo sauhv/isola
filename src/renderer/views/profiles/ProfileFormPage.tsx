@@ -235,6 +235,31 @@ export default function ProfileFormPage({ profile, onClose, onSaved }: Props) {
     }
   }
 
+  // Nâng kernel: chỉ ở chế độ sửa, khi có kernel đã tải với major cao hơn kernel hiện tại.
+  const curKernelMajor = kernels.find((k) => k.id === kernel)?.major ?? 0
+  const upgradeTarget = editing
+    ? kernels.filter((k) => k.installed && k.major > curKernelMajor).sort((a, b) => b.major - a.major)[0]
+    : undefined
+
+  async function upgradeKernelNow() {
+    if (!profile || !upgradeTarget) return
+    if (!confirm(t('pf.confirmUpgradeKernel'))) return
+    setFpBusy(true)
+    setError(null)
+    try {
+      const updated = await call(isola().profiles.upgradeKernel(profile.id, upgradeTarget.id))
+      setKernel(updated.kernel)
+      if (updated.fingerprint) {
+        setFp(updated.fingerprint)
+        setFpDirty(false)
+      }
+    } catch (e) {
+      setError((e as Error).message)
+    } finally {
+      setFpBusy(false)
+    }
+  }
+
   function patchSeed(patch: Partial<Seed>) {
     if (!fp) return
     setFp({ ...fp, seed: { ...fp.seed, ...patch } })
@@ -427,6 +452,14 @@ export default function ProfileFormPage({ profile, onClose, onSaved }: Props) {
                 ))}
               </select>
             </div>
+            {editing && upgradeTarget && (
+              <div className="row-field">
+                <span className="row-label" />
+                <button className="small" disabled={fpBusy} onClick={upgradeKernelNow} title={t('pf.upgradeKernelHint')}>
+                  {t('pf.upgradeKernel')}: {curKernelMajor} → {upgradeTarget.major}
+                </button>
+              </div>
+            )}
             <div className="row-field">
               <span className="row-label">{t('pf.os')}</span>
               <div className="seg">

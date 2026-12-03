@@ -7,6 +7,7 @@ export type AuditAction =
   | 'close'
   | 'proxy_change'
   | 'seed_rotate'
+  | 'kernel_upgrade'
   | 'cookie_export'
   | 'profile_export'
   | 'profile_import'

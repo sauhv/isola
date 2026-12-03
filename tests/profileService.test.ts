@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { openDatabase, type Db } from '../src/main/db'
+import { DEFAULT_KERNEL_ID, MODERN_GREASE, setSystemKernel } from '../src/main/engine/kernels'
 import { paths } from '../src/main/paths'
 import { ProfileService } from '../src/main/services/profileService'
 
@@ -254,5 +255,46 @@ describe('profileService nhân bản & tạo hàng loạt (Phase 5)', () => {
     expect(svc.update(r.id, { webgpuMode: 'off' }).webgpuMode).toBe('off')
     const [clone] = svc.clone(o.id, { count: 1, copyName: false, copyCookies: false, copyProxy: true })
     expect(clone.webgpuMode).toBe('off')
+  })
+})
+
+describe('profileService nâng kernel (Phase 4)', () => {
+  afterEach(() => setSystemKernel(null))
+
+  it('nâng kernel đổi chromeMajor + UA, giữ nguyên thiết bị, ghi audit kernel_upgrade; chặn hạ cấp', () => {
+    const p = svc.create({ name: 'K' })
+    const before = svc.getFingerprint(p.id)
+    const base = before.seed.chromeMajor
+    const newMajor = base + 5
+
+    // Đăng ký một kernel hệ thống giả mới hơn để có đích nâng lên.
+    setSystemKernel({
+      id: 'chrome-system',
+      major: newMajor,
+      buildId: `${newMajor}.0.0.0`,
+      label: 'test newer',
+      system: true,
+      execPath: __filename,
+      grease: MODERN_GREASE
+    })
+
+    const up = svc.upgradeKernel(p.id, 'chrome-system')
+    const after = svc.getFingerprint(p.id)
+
+    expect(up.kernel).toBe('chrome-system')
+    expect(after.seed.chromeMajor).toBe(newMajor)
+    expect(after.seed.userAgent).toContain(`Chrome/${newMajor}.0.0.0`)
+    // Thiết bị giữ nguyên.
+    expect(after.catalogId).toBe(before.catalogId)
+    expect(after.seed.webgl).toEqual(before.seed.webgl)
+    expect(after.seed.screen).toEqual(before.seed.screen)
+    expect(after.seed.hardware).toEqual(before.seed.hardware)
+    // Audit.
+    expect(actions(p.id)).toContain('kernel_upgrade')
+
+    // Không cho hạ xuống kernel cũ hơn hoặc bằng.
+    expect(() => svc.upgradeKernel(p.id, DEFAULT_KERNEL_ID)).toThrow()
+    // Kernel không tồn tại.
+    expect(() => svc.upgradeKernel(p.id, 'cft-999')).toThrow()
   })
 })

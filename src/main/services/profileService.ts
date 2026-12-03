@@ -18,7 +18,7 @@ import type {
 import type { Db } from '../db'
 import { detectHostOs, type HostInfo } from '../engine/catalog'
 import { DEFAULT_KERNEL_ID, findSupportedKernel, type SupportedKernel } from '../engine/kernels'
-import { generateSeed, SeedError, validateSeed } from '../engine/seed'
+import { buildUserAgent, generateSeed, SeedError, validateSeed } from '../engine/seed'
 import { IsolaError } from '../errors'
 import { paths } from '../paths'
 import { audit } from './audit'
@@ -410,6 +410,32 @@ export class ProfileService {
         .run(JSON.stringify(checked.seed), checked.catalogId, fingerprint_id)
       this.db.prepare('UPDATE profiles SET updated_at = ? WHERE id = ?').run(now(), id)
       audit(this.db, 'seed_rotate', id, { catalogId: checked.catalogId })
+    })()
+    return this.get(id)
+  }
+
+  /**
+   * Nâng kernel: đổi profile sang kernel major cao hơn, GIỮ NGUYÊN thiết bị (catalog/GPU/màn hình).
+   * Chỉ đổi chromeMajor + userAgent trong seed; brand UA-CH sinh lại từ kernel lúc launch.
+   * Profile phải đang đóng, kernel đích phải mới hơn kernel hiện tại.
+   */
+  upgradeKernel(id: string, kernelId: string): Profile {
+    const p = this.get(id)
+    if (p.deletedAt) throw new IsolaError('ARCHIVED')
+    if (p.status === 'running') throw new IsolaError('PROFILE_RUNNING')
+    const target = findSupportedKernel(kernelId)
+    if (!target) throw new IsolaError('KERNEL_UNKNOWN')
+    const curMajor = findSupportedKernel(p.kernel)?.major ?? 0
+    if (target.major <= curMajor) throw new IsolaError('KERNEL_NOT_NEWER', `Kernel ${target.major} không mới hơn ${curMajor}`)
+
+    const fp = this.getFingerprint(id) // đảm bảo seed v1 (sinh bù nếu còn giữ chỗ)
+    const seed: Seed = { ...fp.seed, chromeMajor: target.major, userAgent: buildUserAgent(fp.seed.os, target.major) }
+    const checked = this.checkFingerprint({ catalogId: fp.catalogId, seed }, target)
+    const { fingerprint_id } = this.db.prepare('SELECT fingerprint_id FROM profiles WHERE id = ?').get(id) as { fingerprint_id: string }
+    this.db.transaction(() => {
+      this.db.prepare('UPDATE fingerprints SET seed_json = ? WHERE id = ?').run(JSON.stringify(checked.seed), fingerprint_id)
+      this.db.prepare('UPDATE profiles SET kernel = ?, updated_at = ? WHERE id = ?').run(target.id, now(), id)
+      audit(this.db, 'kernel_upgrade', id, { from: curMajor, to: target.major })
     })()
     return this.get(id)
   }

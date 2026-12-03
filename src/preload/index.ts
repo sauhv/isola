@@ -23,6 +23,7 @@ const api: IsolaApi = {
     start: (id) => invoke(Channels.profilesStart, id),
     stop: (id) => invoke(Channels.profilesStop, id),
     setFingerprint: (id, fp) => invoke(Channels.profilesSetFingerprint, id, fp),
+    upgradeKernel: (id, kernelId) => invoke(Channels.profilesUpgradeKernel, id, kernelId),
     clone: (id, opts) => invoke(Channels.profilesClone, id, opts),
     createMany: (input) => invoke(Channels.profilesCreateMany, input),
     arrangeWindows: (ids) => invoke(Channels.profilesArrange, ids),

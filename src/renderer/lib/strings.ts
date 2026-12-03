@@ -75,6 +75,7 @@ addDict({
   'act.a.launch_failed': ['Mở lỗi', 'Launch failed'],
   'act.a.proxy_change': ['Đổi proxy', 'Proxy change'],
   'act.a.seed_rotate': ['Đổi fingerprint', 'Fingerprint change'],
+  'act.a.kernel_upgrade': ['Nâng kernel', 'Kernel upgrade'],
   'act.a.cookie_export': ['Xuất cookie', 'Cookie export'],
   'act.a.profile_export': ['Xuất profile', 'Profile export'],
   'act.a.profile_import': ['Nhập profile', 'Profile import'],

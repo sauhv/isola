@@ -252,6 +252,7 @@ export function registerIpc(s: Services): void {
     return updated
   })
   handle(Channels.profilesSetFingerprint, [id, fingerprintInput], (pid, fp) => s.profiles.setFingerprint(pid, fp as never))
+  handle(Channels.profilesUpgradeKernel, [id, z.string().min(1).max(100)], (pid, kid) => s.profiles.upgradeKernel(pid, kid))
   handle(Channels.profilesClone, [id, cloneOptions], (pid, opts) => {
     const created = s.profiles.clone(pid, opts)
     if (opts.copyCookies) {
