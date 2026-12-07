@@ -14,3 +14,6 @@ tests/.cache/
 
 # File ca nhan, khong thuoc ma nguon
 /*.xlsx
+
+# Next.js tu sinh moi lan `next dev`
+src/renderer/AGENTS.md

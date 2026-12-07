@@ -1,0 +1,2 @@
+name,tags,notes,starturls,lab
+Kiểm tra fingerprint,kiểm tra,"Mở profile này để soi fingerprint & IP mà website thực sự thấy, rồi so với trang tự kiểm của Isola.",https://browserleaks.com/javascript;https://abrahamjuliot.github.io/creepjs/;https://pixelscan.net,true
