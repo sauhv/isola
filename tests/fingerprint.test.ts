@@ -73,8 +73,8 @@ describe('seed', () => {
     expect(chromeBrands(k(120, 'Not_A Brand', '8'), false).map((b) => b.brand)).toEqual(['Not_A Brand', 'Chromium', 'Google Chrome'])
     expect(chromeBrands(k(124, 'Not-A.Brand', '99'), false).map((b) => b.brand)).toEqual(['Chromium', 'Google Chrome', 'Not-A.Brand'])
     expect(chromeBrands(kernel, false)).toEqual([
-      { brand: 'Google Chrome', version: '155' },
-      { brand: 'Chromium', version: '155' },
+      { brand: 'Chromium', version: '160' },
+      { brand: 'Google Chrome', version: '160' },
       { brand: 'Not(A:Brand', version: '24' }
     ])
   })

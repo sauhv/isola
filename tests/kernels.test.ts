@@ -23,7 +23,9 @@ afterEach(() => setSystemKernel(null))
 
 describe('kernel registry động', () => {
   it('mặc định chỉ có CfT', () => {
-    expect(allKernels().map((k) => k.id)).toEqual([DEFAULT_KERNEL_ID])
+    const ids = allKernels().map((k) => k.id)
+    expect(ids).toEqual(['cft-160', 'cft-155'])
+    expect(ids[0]).toBe(DEFAULT_KERNEL_ID) // cft-160 là mặc định
     expect(findSupportedKernel('chrome-system')).toBeUndefined()
   })
 

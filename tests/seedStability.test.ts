@@ -141,7 +141,7 @@ describe('seed stability (SPEC-003 §13)', () => {
     expect(r.screen[0]).toBeGreaterThan(0)
     expect(r.screen[1]).toBeGreaterThan(0)
     expect(r.webgl).toBe(seed.webgl.renderer)
-    expect(r.brands).toEqual(['Google Chrome/155', 'Chromium/155', 'Not(A:Brand/24'])
+    expect(r.brands).toEqual(['Chromium/160', 'Google Chrome/160', 'Not(A:Brand/24'])
     expect(r.uaPlatform).toBe('Windows')
     // Hàm ghi đè trông như hàm native và ném lỗi như bản gốc.
     expect(r.toStr).toBe('function get deviceMemory() { [native code] }')
@@ -154,7 +154,7 @@ describe('seed stability (SPEC-003 §13)', () => {
     // Header HTTP cũng khớp: UA và Client Hints cùng nguồn.
     const h = seenHeaders.find((x) => x.path === '/probe')
     expect(h, 'request phải mang UA của seed').toBeTruthy()
-    expect(h!['sec-ch-ua']).toContain('"Google Chrome";v="155"')
+    expect(h!['sec-ch-ua']).toContain('"Google Chrome";v="160"')
     expect(h!['sec-ch-ua-platform']).toBe('"Windows"')
     expect(h!['accept-language']).toBe('en-US,en;q=0.9')
   }, 180_000)

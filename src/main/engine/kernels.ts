@@ -22,7 +22,12 @@ export interface SupportedKernel {
 // được thiết kế để site bỏ qua, nên lệch nhẹ rủi ro thấp).
 export const MODERN_GREASE = { brand: 'Not(A:Brand', version: '24' }
 
+// cft-160 là MẶC ĐỊNH (CFT_KERNELS[0]) — bám sát Chrome Stable hiện tại. Flow auth mới của một số
+// site (vd Facebook auth_platform) hỏng trên bản Chrome tụt hậu (155) nên cần giữ kernel gần stable.
+// Giữ cft-155 để profile cũ không vỡ và có thể "nâng kernel" 155 → 160. Grease dùng MODERN_GREASE
+// (v24) giống kernel hệ thống đời gần — đã kiểm chứng chạy tốt ở Chrome 158.
 const CFT_KERNELS: readonly SupportedKernel[] = [
+  { id: 'cft-160', major: 160, buildId: '160.0.8195.19', label: 'Chrome for Testing 160', grease: MODERN_GREASE },
   { id: 'cft-155', major: 155, buildId: '155.0.8059.39', label: 'Chrome for Testing 155', grease: { brand: 'Not(A:Brand', version: '24' } }
 ]
 
