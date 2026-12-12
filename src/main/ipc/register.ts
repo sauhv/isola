@@ -1,7 +1,7 @@
 import { app, dialog, ipcMain, screen, shell, type BrowserWindow, type OpenDialogOptions } from 'electron'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { z } from 'zod'
-import type { Result } from '../../shared/types'
+import type { ProfileInput, Result } from '../../shared/types'
 import { backupNow, getSetting, listBackupInfo, setSetting, type Db } from '../db'
 import { paths } from '../paths'
 import { checkForUpdatesNow, installPendingUpdate, pendingUpdateVersion } from '../updater'
@@ -42,6 +42,12 @@ const profileFields = {
   // Cờ Chrome tự nhập (giống AdsPower Launch Args), tối đa ~4 KB.
   launchArgs: z.string().max(4000).nullable().optional(),
   hwAccel: z.enum(['default', 'off']).nullable().optional(),
+  // Geolocation: auto (khớp IP proxy) | custom (toạ độ tự nhập) | block (chặn).
+  // Toạ độ để loose; ProfileService tự clamp/chuẩn hoá (|lat|<=90, |lng|<=180, ngoài khoảng -> null).
+  geoMode: z.enum(['auto', 'custom', 'block']).optional(),
+  geoLat: z.number().nullable().optional(),
+  geoLng: z.number().nullable().optional(),
+  webgpuMode: z.enum(['match', 'real', 'off']).optional(),
   // Cookie dán vào: JSON hoặc Netscape, tối đa ~2 MB.
   cookies: z.string().max(2_000_000).optional()
 }
@@ -50,6 +56,14 @@ const fingerprintInput = z.object({ catalogId: z.string().min(1).max(100), seed:
 const profileInput = z
   .object({ ...profileFields, kernel: z.string().optional(), fingerprint: fingerprintInput.optional() })
   .strict()
+// Guard biên dịch: khoá của schema create phải TRÙNG KHỚP ProfileInput. Thêm field vào ProfileInput
+// mà quên thêm vào profileFields (schema .strict()) khiến tạo/sửa profile fail runtime với
+// "Unrecognized keys" — guard này biến đúng lớp lỗi đó thành lỗi typecheck ngay.
+type _AssertNever<T extends never> = T
+type _ProfileInputSchemaInSync = [
+  _AssertNever<Exclude<keyof ProfileInput, keyof z.infer<typeof profileInput>>>,
+  _AssertNever<Exclude<keyof z.infer<typeof profileInput>, keyof ProfileInput>>
+]
 const profilePatch = z.object(profileFields).partial().strict()
 const cloneOptions = z
   .object({
