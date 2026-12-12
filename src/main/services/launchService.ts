@@ -1,6 +1,6 @@
 import { spawn, type ChildProcess } from 'node:child_process'
 import { EventEmitter } from 'node:events'
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import type { Readable, Writable } from 'node:stream'
@@ -149,6 +149,22 @@ export class LaunchService extends EventEmitter {
 
       const userDataDir = paths.userData(this.dataRoot, id)
       mkdirSync(userDataDir, { recursive: true })
+
+      // --profile-directory riêng cho mỗi profile để Chrome gán AppUserModelID riêng (…userdata.<dir>),
+      // nhờ đó Windows TÁCH cửa sổ thành nhóm taskbar riêng thay vì gộp chung một icon CfT.
+      // Migrate 1 lần: thư mục dữ liệu Chrome cũ tên 'Default' → đổi sang tên riêng để GIỮ cookie/session.
+      // Lỗi migrate → fallback dùng 'Default' (chấp nhận gộp nhóm) để KHÔNG làm mất dữ liệu cũ.
+      let profileDirArgs: string[] = []
+      try {
+        const profileDirName = `p${profile.serial}`
+        const defaultDir = join(userDataDir, 'Default')
+        const targetDir = join(userDataDir, profileDirName)
+        if (existsSync(defaultDir) && !existsSync(targetDir)) renameSync(defaultDir, targetDir)
+        profileDirArgs = [`--profile-directory=${profileDirName}`]
+      } catch {
+        profileDirArgs = []
+      }
+
       writeFileSync(
         join(paths.profile(this.dataRoot, id), 'last-launch.json'),
         JSON.stringify(
@@ -160,6 +176,7 @@ export class LaunchService extends EventEmitter {
 
       const args = [
         `--user-data-dir=${userDataDir}`,
+        ...profileDirArgs,
         '--remote-debugging-pipe',
         '--no-first-run',
         '--no-default-browser-check',
