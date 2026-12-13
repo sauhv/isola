@@ -221,6 +221,7 @@ export class LaunchService extends EventEmitter {
       const cdp = new CdpPipe(proc.stdio[3] as Writable, proc.stdio[4] as Readable)
 
       let pendingCookies = 0
+      let controller: FingerprintController | null = null
       try {
         await Promise.race([cdp.send('Browser.getVersion'), spawnError])
         // Gắn fingerprint vào mọi tab/worker trước khi bất kỳ trang thật nào chạy.
@@ -239,7 +240,7 @@ export class LaunchService extends EventEmitter {
             geolocation = { latitude: g.latitude, longitude: g.longitude, accuracy: 50 }
           }
         }
-        const controller = new FingerprintController(cdp, fp, labelWindows ? `#${profile.serial} ${profile.name}` : undefined, geolocation)
+        controller = new FingerprintController(cdp, fp, labelWindows ? `#${profile.serial} ${profile.name}` : undefined, geolocation)
         await controller.start()
         const cookies = this.cookies?.pending(id)
         if (cookies?.length) {
@@ -299,6 +300,11 @@ export class LaunchService extends EventEmitter {
         audit(this.db, 'close', id, { pid: entry.pid, code, signal })
         this.emitStatus({ id, status: 'idle' })
       })
+
+      // Khi người dùng đóng hết cửa sổ (dấu X), Chrome có thể treo lại (vẫn còn client CDP + timer cookie)
+      // nên 'exit' không bao giờ bắn và hàng vẫn kẹt 'Close'. Phát hiện hết tab rồi kill để 'exit' chạy.
+      controller.onClosed = () => killTree(proc)
+      controller.arm()
     } catch (err) {
       // Ghi lỗi mở để người dùng xem lại ở Nhật ký. Mã lỗi không chứa password (xem IsolaError).
       audit(this.db, 'launch_failed', id, { error: err instanceof IsolaError ? err.message || err.code : 'INTERNAL' })

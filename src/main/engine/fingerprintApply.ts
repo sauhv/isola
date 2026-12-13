@@ -44,6 +44,12 @@ export class FingerprintController {
   /** Script gắn tên profile vào document.title (chỉ khi người dùng bật ở Cài đặt). */
   private readonly titleScript: string | null
 
+  /** Bật sau khi mở xong tab: từ đó, hết tab = người dùng đã đóng hết cửa sổ. */
+  private armed = false
+  private closedFired = false
+  /** Gọi (một lần) khi mọi cửa sổ/tab đã đóng — kể cả khi tiến trình Chrome treo không tự thoát. */
+  onClosed?: () => void
+
   constructor(
     private readonly cdp: CdpPipe,
     private readonly fp: EffectiveFingerprint,
@@ -56,8 +62,21 @@ export class FingerprintController {
     this.titleScript = titleLabel ? buildTitleScript(titleLabel) : null
     cdp.on('event', (method: string, params: any) => {
       if (method === 'Target.attachedToTarget') this.track(this.onAttached(params.sessionId, params.targetInfo, params.waitingForDebugger))
-      if (method === 'Target.detachedFromTarget') this.pages.delete(params.sessionId)
+      if (method === 'Target.detachedFromTarget') {
+        this.pages.delete(params.sessionId)
+        // Hết tab sau khi đã mở xong = người dùng đóng hết cửa sổ. Báo để launchService kết thúc phiên
+        // (tiến trình Chrome có thể treo không tự thoát khi vẫn còn client CDP + timer sao lưu cookie).
+        if (this.armed && !this.closedFired && this.pages.size === 0) {
+          this.closedFired = true
+          this.onClosed?.()
+        }
+      }
     })
+  }
+
+  /** Bắt đầu theo dõi "đóng hết cửa sổ". Gọi sau khi đã mở xong các tab khởi động. */
+  arm(): void {
+    this.armed = true
   }
 
   /** Bật auto-attach ở cấp browser và đợi áp xong cho các target đang có. */
