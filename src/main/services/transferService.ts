@@ -1,4 +1,4 @@
-import type { ImportAction, ImportConflict, ProfileImportResult, ProxyType } from '../../shared/types'
+import type { ImportAction, ImportConflict, Profile, ProfileImportResult, ProxyType } from '../../shared/types'
 import type { Db } from '../db'
 import type { CookieParam } from '../engine/cookies'
 import { parseCsv, parseBool, splitMulti } from '../engine/csv'
@@ -39,19 +39,23 @@ export interface BundledProfile {
   originId?: string
   /** Lần dùng cuối ở máy xuất, null nếu chưa mở lần nào. Không có ở file version 1. */
   usedAt?: string | null
+  /** Định vị, WebGPU, cờ Chrome, tăng tốc phần cứng. Chỉ có từ file version 3; thiếu thì giữ theo máy. */
+  browser?: BundledBrowser
 }
+
+type BundledBrowser = Pick<Profile, 'geoMode' | 'geoLat' | 'geoLng' | 'webgpuMode' | 'launchArgs' | 'hwAccel'>
 
 type ImportItem = ProfileImportResult['items'][number]
 
 /** Định dạng file .isola (JSON). */
 export interface ProfileBundle {
   isola: 'profiles'
-  version: 1 | 2
+  version: 1 | 2 | 3
   exportedAt: string
   profiles: BundledProfile[]
 }
 
-export const BUNDLE_VERSION = 2
+export const BUNDLE_VERSION = 3
 
 const SAME_SITE = new Set(['Strict', 'Lax', 'None'])
 
@@ -75,6 +79,22 @@ function normalizeCookie(c: CookieParam): CookieParam {
 function failureText(err: unknown): string {
   if (!(err instanceof IsolaError)) return 'INTERNAL'
   return err.message && err.message !== err.code ? `${err.code}: ${err.message}` : err.code
+}
+
+// Cờ khiến Chrome chạy một chương trình khác. File .isola có thể đến từ người khác nên không bao giờ nhận.
+// Không phân biệt hoa thường vì Chrome trên Windows cũng vậy.
+const EXEC_FLAG = /^--([\w-]*-(launcher|cmd-prefix)|browser-subprocess-path)(=|$)/i
+
+/** Cài đặt trình duyệt lấy từ file; rỗng với file cũ. Ghi chú khi cờ Chrome bị lọc hoặc khác bản trên máy. */
+function importedBrowser(bp: BundledProfile, currentArgs: string | null, notes: string[]): Partial<BundledBrowser> {
+  if (!bp.browser) return {}
+  const flags = (bp.browser.launchArgs ?? '').split(/\s+/).filter(Boolean)
+  const safe = flags.filter((f) => !EXEC_FLAG.test(f))
+  if (safe.length < flags.length) notes.push('LAUNCH_ARGS_BLOCKED')
+  // Không lọc gì thì giữ nguyên văn (kể cả xuống dòng) như người dùng đã nhập.
+  const launchArgs = safe.length < flags.length ? safe.join('\n') || null : bp.browser.launchArgs
+  if (safe.length && launchArgs !== currentArgs) notes.push('LAUNCH_ARGS_FROM_FILE')
+  return { ...bp.browser, launchArgs }
 }
 
 /** Gộp hai danh sách cookie; trùng tên + domain + path thì `newer` thắng. */
@@ -129,7 +149,15 @@ export class TransferService {
         proxy,
         cookies: cookies && cookies.length ? cookies : null,
         originId: this.profiles.originId(id),
-        usedAt: this.usedAt(id)
+        usedAt: this.usedAt(id),
+        browser: {
+          geoMode: p.geoMode,
+          geoLat: p.geoLat,
+          geoLng: p.geoLng,
+          webgpuMode: p.webgpuMode,
+          launchArgs: p.launchArgs,
+          hwAccel: p.hwAccel
+        }
       })
       audit(this.db, 'profile_export', id, { cookies: cookies?.length ?? 0, hasProxy: !!proxy })
     }
@@ -297,6 +325,7 @@ export class TransferService {
       notes: bp.notes,
       platform: bp.platform,
       lab: bp.lab,
+      ...importedBrowser(bp, null, notes),
       kernel: bp.kernel
     }
     let created: { id: string; name: string }
@@ -321,7 +350,8 @@ export class TransferService {
     const id = conflict.targetId
     if (this.launcher.isBusy(id)) throw new IsolaError('PROFILE_RUNNING')
     const notes: string[] = []
-    if (this.profiles.get(id).deletedAt) {
+    const current = this.profiles.get(id)
+    if (current.deletedAt) {
       this.profiles.restore(id)
       notes.push('RESTORED')
     }
@@ -340,7 +370,8 @@ export class TransferService {
       username: bp.username,
       notes: bp.notes,
       platform: bp.platform,
-      lab: bp.lab
+      lab: bp.lab,
+      ...importedBrowser(bp, current.launchArgs, notes)
     })
     // Khớp theo tên và người dùng đã xác nhận: gắn mã để lần sau nhận ra chắc chắn.
     if (bp.originId && !this.profiles.findByOrigin(bp.originId)) this.profiles.setOrigin(id, bp.originId)

@@ -260,13 +260,51 @@ describe('TransferService', () => {
       b.transfer.import(bundle, { 0: 'update' })
       expect(b.transfer.conflicts(bundle)).toMatchObject([{ matchedBy: 'id', targetId: local.id }])
 
-      const { originId, usedAt, ...old } = (await a.transfer.export([a.profiles.create({ name: 'Cũ' }).id])).profiles[0]
+      const { originId, usedAt, browser, ...old } = (await a.transfer.export([a.profiles.create({ name: 'Cũ' }).id])).profiles[0]
       const v1 = { isola: 'profiles' as const, version: 1 as const, exportedAt: '2026-01-01T00:00:00.000Z', profiles: [old] }
       b.profiles.create({ name: 'Cũ' })
       expect(b.transfer.conflicts(v1)).toMatchObject([{ matchedBy: 'name', fileUsedAt: v1.exportedAt }])
       b.profiles.create({ name: 'Cũ' })
       expect(b.transfer.conflicts(v1)).toEqual([])
       expect(b.transfer.import(v1).items).toEqual([{ name: 'Cũ 2', outcome: 'created', notes: ['NAME_AMBIGUOUS'] }])
+    })
+
+    it('bốn cài đặt trình duyệt đi theo file khi tạo mới và cập nhật; file cũ thì giữ theo máy', async () => {
+      const first = {
+        geoMode: 'custom' as const,
+        geoLat: 10.5,
+        geoLng: 106.7,
+        webgpuMode: 'off' as const,
+        launchArgs: '--mute-audio\n--force-dark-mode',
+        hwAccel: 'off' as const
+      }
+      const p = a.profiles.create({ name: 'P', ...first })
+      const r1 = b.transfer.import(await a.transfer.export([p.id]))
+      expect(r1.items[0]).toMatchObject({ outcome: 'created', notes: ['LAUNCH_ARGS_FROM_FILE'] })
+      const id = b.profiles.list()[0].id
+      expect(b.profiles.get(id)).toMatchObject(first)
+
+      // Đưa về mặc định ở máy gốc thì máy kia cũng về mặc định.
+      const reset = { geoMode: 'auto' as const, geoLat: null, geoLng: null, webgpuMode: 'match' as const, launchArgs: null, hwAccel: null }
+      a.profiles.update(p.id, reset)
+      const bundle = await a.transfer.export([p.id])
+      expect(b.transfer.import(bundle, { 0: 'update' }).items[0].notes).not.toContain('LAUNCH_ARGS_FROM_FILE')
+      expect(b.profiles.get(id)).toMatchObject(reset)
+
+      b.profiles.update(id, first)
+      delete bundle.profiles[0].browser
+      b.transfer.import(bundle, { 0: 'update' })
+      expect(b.profiles.get(id)).toMatchObject(first)
+    })
+
+    it('bỏ cờ Chrome chạy được chương trình khác khi nhập', async () => {
+      const p = a.profiles.create({
+        name: 'P',
+        launchArgs: '--GPU-Launcher=calc.exe --mute-audio --renderer-cmd-prefix=x --browser-subprocess-path=y --utility-cmd-prefix'
+      })
+      const res = b.transfer.import(await a.transfer.export([p.id]))
+      expect(res.items[0].notes).toEqual(['LAUNCH_ARGS_BLOCKED', 'LAUNCH_ARGS_FROM_FILE'])
+      expect(b.profiles.list()[0].launchArgs).toBe('--mute-audio')
     })
 
     it('thùng rác được khôi phục; file thiếu cookie/kernel lạ thì giữ bản trên máy; đang chạy thì không ghi', async () => {

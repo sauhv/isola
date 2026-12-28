@@ -199,6 +199,20 @@ const bundleProfile = z
 const bundleProfileV2 = bundleProfile
   .extend({ originId: z.string().uuid(), usedAt: z.string().datetime().nullable() })
   .strict()
+const bundleProfileV3 = bundleProfileV2
+  .extend({
+    browser: z
+      .object({
+        geoMode: z.enum(['auto', 'custom', 'block']),
+        geoLat: z.number().nullable(),
+        geoLng: z.number().nullable(),
+        webgpuMode: z.enum(['match', 'real', 'off']),
+        launchArgs: z.string().max(4000).nullable(),
+        hwAccel: z.enum(['default', 'off']).nullable()
+      })
+      .strict()
+  })
+  .strict()
 const profileBundleV1 = z
   .object({
     isola: z.literal('profiles'),
@@ -209,7 +223,8 @@ const profileBundleV1 = z
   .strict()
 const profileBundle = z.discriminatedUnion('version', [
   profileBundleV1,
-  profileBundleV1.extend({ version: z.literal(2), profiles: z.array(bundleProfileV2).min(1).max(5000) }).strict()
+  profileBundleV1.extend({ version: z.literal(2), profiles: z.array(bundleProfileV2).min(1).max(5000) }).strict(),
+  profileBundleV1.extend({ version: z.literal(3), profiles: z.array(bundleProfileV3).min(1).max(5000) }).strict()
 ])
 
 const encryptedBundle = z

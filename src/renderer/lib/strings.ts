@@ -448,6 +448,14 @@ addDict({
   'ir.note.COOKIES_KEPT': ['File không có cookie nên giữ cookie trên máy.', 'The file has no cookies, so this machine’s were kept.'],
   'ir.note.PROXY_PASSWORD_UPDATED': ['Đã đổi mật khẩu proxy theo file, áp dụng cho mọi profile dùng proxy này.', 'Proxy password updated from the file for every profile using this proxy.'],
   'ir.note.RESTORED': ['Đã khôi phục từ thùng rác.', 'Restored from the trash.'],
+  'ir.note.LAUNCH_ARGS_FROM_FILE': [
+    'Đã lấy cờ Chrome từ file. Nếu file do người khác gửi, hãy kiểm tra trong phần sửa profile.',
+    'Chrome flags were taken from the file. If someone else sent it, review them in the profile editor.'
+  ],
+  'ir.note.LAUNCH_ARGS_BLOCKED': [
+    'Đã bỏ cờ Chrome có thể chạy chương trình khác trên máy.',
+    'Removed Chrome flags that can run other programs on this machine.'
+  ],
   'ir.note.NAME_AMBIGUOUS': ['Có nhiều profile cùng tên nên không tự nhận ra được, đã tạo mới.', 'Several profiles share this name, so no match was made and a new one was created.'],
   'pt.closeFirst': ['Đóng {n} profile đang chạy trước khi đưa vào thùng rác.', 'Close {n} running profiles before moving to trash.'],
   'pt.confirmTrash': ['Đưa {n} profile vào thùng rác? Dữ liệu trình duyệt được giữ lại, khôi phục được trong tab Thùng rác.', 'Move {n} profiles to trash? Browser data is kept and can be restored in the Trash tab.'],
