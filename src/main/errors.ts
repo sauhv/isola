@@ -12,6 +12,7 @@ export type ErrorCode =
   | 'KERNEL_MISSING'
   | 'KERNEL_UNKNOWN'
   | 'LAUNCH_FAILED'
+  | 'LAUNCH_CANCELLED'
   | 'PROXY_REQUIRED'
   | 'PROXY_DOWN'
   | 'PROXY_NO_TZ'
@@ -42,4 +43,10 @@ export class IsolaError extends Error {
     super(message ?? code)
     this.name = 'IsolaError'
   }
+}
+
+/** Dạng gửi sang renderer: "CODE" hoặc "CODE: chi tiết". Lỗi lạ chỉ trả INTERNAL. */
+export function errorPayload(err: unknown): string {
+  if (!(err instanceof IsolaError)) return 'INTERNAL'
+  return err.message && err.message !== err.code ? `${err.code}: ${err.message}` : err.code
 }

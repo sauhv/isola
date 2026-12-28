@@ -22,6 +22,7 @@ const api: IsolaApi = {
     purge: (id, confirmed) => invoke(Channels.profilesPurge, id, confirmed),
     start: (id) => invoke(Channels.profilesStart, id),
     stop: (id) => invoke(Channels.profilesStop, id),
+    diskUsage: (ids) => invoke(Channels.profilesDiskUsage, ids),
     setFingerprint: (id, fp) => invoke(Channels.profilesSetFingerprint, id, fp),
     upgradeKernel: (id, kernelId) => invoke(Channels.profilesUpgradeKernel, id, kernelId),
     clone: (id, opts) => invoke(Channels.profilesClone, id, opts),
@@ -61,7 +62,9 @@ const api: IsolaApi = {
     checkUpdate: () => invoke(Channels.settingsCheckUpdate),
     installUpdate: () => invoke(Channels.settingsInstallUpdate),
     setLabelWindows: (on) => invoke(Channels.settingsSetLabel, on),
-    setIsolateExtId: (on) => invoke(Channels.settingsSetIsolateExt, on)
+    setIsolateExtId: (on) => invoke(Channels.settingsSetIsolateExt, on),
+    setMaxRunning: (n) => invoke(Channels.settingsSetMaxRunning, n),
+    setClearCacheOnClose: (on) => invoke(Channels.settingsSetClearCache, on)
   },
   kernels: {
     list: () => invoke(Channels.kernelsList),

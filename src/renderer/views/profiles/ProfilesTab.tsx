@@ -32,9 +32,9 @@ import { type MouseEvent as ReactMouseEvent, useCallback, useEffect, useMemo, us
 import type { Group, Profile, Tag } from '../../../shared/types'
 import Menu from '../../components/Menu'
 import { runBatch } from '../../lib/batch'
-import { colorFor, countryName, dateTimeParts } from '../../lib/format'
+import { colorFor, countryName, dateTimeParts, formatBytes } from '../../lib/format'
 import { useI18n } from '../../lib/i18n'
-import { call, isola } from '../../lib/isola'
+import { call, errorText, isola } from '../../lib/isola'
 import { notYet, toast } from '../../lib/toast'
 import { useProfileTransfer } from '../../lib/useProfileTransfer'
 import BulkCreateDialog from './BulkCreateDialog'
@@ -56,6 +56,7 @@ const COLUMNS: { id: string; w: number; resize: boolean }[] = [
   { id: 'ip', w: 210, resize: true },
   { id: 'notes', w: 210, resize: true },
   { id: 'lastOpened', w: 140, resize: true },
+  { id: 'size', w: 100, resize: true },
   { id: 'platform', w: 130, resize: true },
   { id: 'tags', w: 130, resize: true },
   { id: 'actions', w: 150, resize: false }
@@ -92,6 +93,8 @@ export default function ProfilesTab({ reloadTick, onCreate, onEdit }: Props) {
   const [bulkOpen, setBulkOpen] = useState(false)
   const [cloning, setCloning] = useState<Profile | null>(null)
   const [editCell, setEditCell] = useState<{ profile: Profile; field: CellField } | null>(null)
+  const [sizes, setSizes] = useState<Record<string, number>>({})
+  const [sizeTick, setSizeTick] = useState(0)
   const [checking, setChecking] = useState<Set<string>>(new Set())
   // Khởi tạo bằng mặc định để lần render đầu ở client KHỚP với HTML prerender (không đọc localStorage
   // lúc này, nếu không sẽ lệch hydrate — server không có localStorage). Độ rộng đã lưu nạp sau khi mount.
@@ -174,10 +177,18 @@ export default function ProfilesTab({ reloadTick, onCreate, onEdit }: Props) {
     reload()
   }, [reload, reloadTick])
 
+  const profilesRef = useRef(profiles)
+  profilesRef.current = profiles
+
   // Trạng thái chạy/dừng do main đẩy xuống, kể cả khi người dùng tự đóng cửa sổ Chrome.
   useEffect(
     () =>
-      isola().onProfileStatus(({ id, status }) => {
+      isola().onProfileStatus(({ id, status, error }) => {
+        if (status !== 'queued') setSizeTick((n) => n + 1)
+        if (error) {
+          const name = profilesRef.current.find((p) => p.id === id)?.name ?? id.slice(0, 8)
+          setError(`${name}: ${errorText(error)}`)
+        }
         setProfiles((list) =>
           list.map((p) =>
             p.id === id ? { ...p, status, lastOpenedAt: status === 'running' ? new Date().toISOString() : p.lastOpenedAt } : p
@@ -188,6 +199,7 @@ export default function ProfilesTab({ reloadTick, onCreate, onEdit }: Props) {
   )
 
   const runningCount = profiles.filter((p) => p.status === 'running').length
+  const queuedCount = profiles.filter((p) => p.status === 'queued').length
 
   // Tìm theo tên, ID, ghi chú, IP proxy, nền tảng.
   const filtered = useMemo(() => {
@@ -223,6 +235,20 @@ export default function ProfilesTab({ reloadTick, onCreate, onEdit }: Props) {
   const pages = Math.max(1, Math.ceil(filtered.length / pageSize))
   const current = Math.min(page, pages)
   const rows = filtered.slice((current - 1) * pageSize, current * pageSize)
+
+  // Chỉ đo dung lượng các dòng đang hiện: quét thư mục của hàng nghìn profile cùng lúc rất chậm.
+  const visibleIds = rows.map((p) => p.id).join(',')
+  useEffect(() => {
+    if (!visibleIds) return
+    let stale = false
+    call(isola().profiles.diskUsage(visibleIds.split(',')))
+      .then((r) => !stale && setSizes((prev) => ({ ...prev, ...r })))
+      .catch(() => {})
+    return () => {
+      stale = true
+    }
+  }, [visibleIds, sizeTick])
+
   const selectedProfiles = profiles.filter((p) => selected.has(p.id))
   const allOnPage = rows.length > 0 && rows.every((p) => selected.has(p.id))
 
@@ -274,7 +300,7 @@ export default function ProfilesTab({ reloadTick, onCreate, onEdit }: Props) {
   const openMany = () =>
     bulk(() =>
       runBatch(
-        selectedProfiles.filter((p) => p.status !== 'running'),
+        selectedProfiles.filter((p) => p.status === 'idle'),
         (p) => p.name,
         (p) => call(isola().profiles.start(p.id))
       )
@@ -293,7 +319,11 @@ export default function ProfilesTab({ reloadTick, onCreate, onEdit }: Props) {
   const closeMany = () =>
     bulk(() =>
       runBatch(
-        selectedProfiles.filter((p) => p.status === 'running'),
+        // Bỏ hàng đợi trước, nếu không profile chờ sẽ mở lên ngay khi profile đầu tiên đóng.
+        [
+          ...selectedProfiles.filter((p) => p.status === 'queued'),
+          ...selectedProfiles.filter((p) => p.status === 'running')
+        ],
         (p) => p.name,
         (p) => call(isola().profiles.stop(p.id))
       )
@@ -379,6 +409,11 @@ export default function ProfilesTab({ reloadTick, onCreate, onEdit }: Props) {
           <input type="checkbox" checked={openedOnly} onChange={(e) => setOpenedOnly(e.target.checked)} />
           {t('pt.openedN', { n: runningCount })}
         </label>
+        {queuedCount > 0 && (
+          <span className="muted" title={t('pt.queuedTitle')}>
+            {t('pt.queuedN', { n: queuedCount })}
+          </span>
+        )}
       </div>
 
       <div className="toolbar">
@@ -501,6 +536,10 @@ export default function ProfilesTab({ reloadTick, onCreate, onEdit }: Props) {
                 {resizeHandle('lastOpened')}
               </th>
               <th>
+                {t('pt.colSize')}
+                {resizeHandle('size')}
+              </th>
+              <th>
                 {t('pt.colPlatform')}
                 {resizeHandle('platform')}
               </th>
@@ -515,6 +554,7 @@ export default function ProfilesTab({ reloadTick, onCreate, onEdit }: Props) {
           <tbody>
             {rows.map((p) => {
               const running = p.status === 'running'
+              const queued = p.status === 'queued'
               const isBusy = busy.has(p.id)
               const opened = dateTimeParts(p.lastOpenedAt)
               const px = p.proxy
@@ -582,6 +622,7 @@ export default function ProfilesTab({ reloadTick, onCreate, onEdit }: Props) {
                       <span className="muted">—</span>
                     )}
                   </td>
+                  <td className={sizes[p.id] ? undefined : 'muted'}>{sizes[p.id] ? formatBytes(sizes[p.id]) : '—'}</td>
                   <td>
                     {p.platform ? (
                       <span className="platform">
@@ -620,6 +661,15 @@ export default function ProfilesTab({ reloadTick, onCreate, onEdit }: Props) {
                           onClick={() => single(p.id, () => call(isola().profiles.stop(p.id)))}
                         >
                           {isBusy ? <Loader2 size={13} className="spin" /> : <Square size={12} fill="currentColor" />} {t('common.close')}
+                        </button>
+                      ) : queued ? (
+                        <button
+                          className="small"
+                          style={{ minWidth: 76 }}
+                          title={t('pt.queuedTitle')}
+                          onClick={() => single(p.id, () => call(isola().profiles.stop(p.id)))}
+                        >
+                          <Loader2 size={13} className="spin" /> {t('pt.cancelQueue')}
                         </button>
                       ) : (
                         <button

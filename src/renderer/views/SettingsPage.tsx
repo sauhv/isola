@@ -4,15 +4,11 @@ import { Download, FolderOpen, RefreshCw, Save, Upload } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import type { SettingsInfo, UpdateStatus } from '../../shared/types'
 import LangSwitcher from '../components/LangSwitcher'
-import { formatDate } from '../lib/format'
+import { formatBytes, formatDate } from '../lib/format'
 import { useI18n } from '../lib/i18n'
 import { call, isola } from '../lib/isola'
 import { toast } from '../lib/toast'
 import { useProfileTransfer } from '../lib/useProfileTransfer'
-
-function fmtSize(n: number): string {
-  return n > 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${Math.round(n / 1024)} KB`
-}
 
 export default function SettingsPage() {
   const { t } = useI18n()
@@ -60,6 +56,17 @@ export default function SettingsPage() {
       if (list.length === 0) return toast(t('set.noProfiles'), 'info')
       transfer.startExport(list.map((p) => p.id))
     })
+
+  const saveMaxRunning = (input: HTMLInputElement) => {
+    if (!info) return
+    const n = Math.min(500, Math.max(1, Math.round(Number(input.value)) || info.maxRunning))
+    input.value = String(n)
+    if (n === info.maxRunning) return
+    run('maxRunning', async () => {
+      await call(isola().settings.setMaxRunning(n))
+      setInfo((i) => (i ? { ...i, maxRunning: n } : i))
+    })
+  }
 
   const updText: Record<UpdateStatus, string> = {
     dev: t('set.updDev'),
@@ -123,7 +130,7 @@ export default function SettingsPage() {
           {info && info.backups.length > 0 && (
             <div className="muted" style={{ fontSize: 12, marginTop: 6 }}>
               {t('set.backupLatest')}: <span className="mono">{formatDate(info.backups[0].at)}</span> ·{' '}
-              {fmtSize(info.backups[0].size)}
+              {formatBytes(info.backups[0].size)}
             </div>
           )}
         </section>
@@ -131,6 +138,38 @@ export default function SettingsPage() {
         {/* Trình duyệt profile */}
         <section>
           <h3 className="set-h">{t('set.browser')}</h3>
+          <label className="row-line">
+            {t('set.maxRunning')}
+            <input
+              key={info ? 'ready' : 'loading'}
+              type="number"
+              min={1}
+              max={500}
+              style={{ width: 90 }}
+              disabled={!info}
+              defaultValue={info?.maxRunning}
+              onBlur={(e) => saveMaxRunning(e.currentTarget)}
+              onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+            />
+          </label>
+          <div className="muted" style={{ fontSize: 12, marginTop: 4, marginBottom: 12 }}>
+            {t('set.maxRunningNote')}
+          </div>
+          <label className="checkbox">
+            <input
+              type="checkbox"
+              checked={!!info?.clearCacheOnClose}
+              onChange={(e) => {
+                const on = e.target.checked
+                setInfo((i) => (i ? { ...i, clearCacheOnClose: on } : i))
+                run('clearCache', () => call(isola().settings.setClearCacheOnClose(on)))
+              }}
+            />
+            {t('set.clearCache')}
+          </label>
+          <div className="muted" style={{ fontSize: 12, marginTop: 4, marginBottom: 12 }}>
+            {t('set.clearCacheNote')}
+          </div>
           <label className="checkbox">
             <input
               type="checkbox"

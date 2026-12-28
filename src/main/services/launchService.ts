@@ -4,17 +4,18 @@ import { existsSync, mkdirSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import type { Readable, Writable } from 'node:stream'
-import type { ProfileStatusEvent } from '../../shared/types'
+import type { ProfileStatusEvent, StartResult } from '../../shared/types'
 import { getSetting, type Db } from '../db'
 import type { CookieParam } from '../engine/cookies'
 import { CdpPipe } from '../engine/cdpPipe'
 import { FingerprintController } from '../engine/fingerprintApply'
 import { findSupportedKernel } from '../engine/kernels'
+import { clearChromeCache } from '../engine/profileDisk'
 import { Relay } from '../engine/relay'
 import { effectiveFingerprint, hostTimezone, type EffectiveFingerprint } from '../engine/seed'
 import { renderSelfCheckPage } from '../engine/selfCheckPage'
 import type { Profile } from '../../shared/types'
-import { IsolaError } from '../errors'
+import { errorPayload, IsolaError } from '../errors'
 import { paths } from '../paths'
 import { audit } from './audit'
 import type { CookieService } from './cookieService'
@@ -37,6 +38,16 @@ export interface LaunchDeps {
 }
 
 const STOP_GRACE_MS = 5_000
+
+export const DEFAULT_MAX_RUNNING = 10
+/** Số profile được khởi động cùng lúc: lúc mở là lúc Chrome tốn CPU và đĩa nhất. */
+const MAX_STARTING = 2
+
+/** Số profile được chạy đồng thời (Cài đặt). */
+export function maxRunning(db: Db): number {
+  const n = Number(getSetting(db, 'maxRunning'))
+  return Number.isInteger(n) && n >= 1 ? n : DEFAULT_MAX_RUNNING
+}
 
 type Running = {
   proc: ChildProcess
@@ -62,7 +73,13 @@ export interface LaunchOptions {
  */
 export class LaunchService extends EventEmitter {
   private running = new Map<string, Running>()
-  private starting = new Set<string>()
+  private starting = new Map<string, Promise<void>>()
+  /** Profile chờ đến lượt mở, theo thứ tự yêu cầu. */
+  private queue: string[] = []
+  /** Profile đang mở dở nhưng người dùng đã bấm đóng. */
+  private aborting = new Set<string>()
+  /** Việc xóa cache đang chạy sau khi profile đóng. */
+  private cleaning = new Map<string, Promise<void>>()
 
   private readonly db: Db
   private readonly dataRoot: string
@@ -105,8 +122,62 @@ export class LaunchService extends EventEmitter {
     return r.cdp
   }
 
-  async start(id: string): Promise<void> {
-    if (this.isRunning(id) || this.starting.has(id)) throw new IsolaError('ALREADY_RUNNING')
+  isQueued(id: string): boolean {
+    return this.queue.includes(id)
+  }
+
+  /** Xong khi không còn việc xóa cache nào của profile đang chạy. */
+  async cacheCleared(id: string): Promise<void> {
+    await this.cleaning.get(id)
+  }
+
+  /**
+   * Mở profile. Còn chỗ thì mở ngay và chờ xong ('started'); hết chỗ thì xếp hàng và trả về luôn
+   * ('queued'). Lỗi của profile trong hàng đợi được báo qua event 'status' (trường `error`).
+   */
+  async start(id: string): Promise<StartResult> {
+    if (this.isBusy(id) || this.isQueued(id)) throw new IsolaError('ALREADY_RUNNING')
+    this.prepare(id) // lỗi cấu hình báo ngay, không để vào hàng rồi mới biết
+    if (this.queue.length > 0 || !this.hasSlot()) {
+      this.queue.push(id)
+      this.emitStatus({ id, status: 'queued' })
+      this.pump()
+      return 'queued'
+    }
+    await this.launch(id)
+    return 'started'
+  }
+
+  private hasSlot(): boolean {
+    if (this.starting.size >= MAX_STARTING) return false
+    const busy = new Set([...[...this.running.keys()].filter((id) => this.isRunning(id)), ...this.starting.keys()])
+    return busy.size < maxRunning(this.db)
+  }
+
+  /** Mở tiếp các profile đang chờ nếu còn chỗ. Gọi khi có chỗ trống hoặc khi đổi giới hạn. */
+  pump(): void {
+    while (this.queue.length > 0 && this.hasSlot()) {
+      const id = this.queue.shift()!
+      this.launch(id).catch((err) => {
+        const cancelled = err instanceof IsolaError && err.code === 'LAUNCH_CANCELLED'
+        this.emitStatus({ id, status: 'idle', ...(cancelled ? {} : { error: errorPayload(err) }) })
+      })
+    }
+  }
+
+  private async launch(id: string): Promise<void> {
+    const task = this.doLaunch(id)
+    this.starting.set(id, task)
+    try {
+      await task
+    } finally {
+      this.starting.delete(id)
+      this.pump()
+    }
+  }
+
+  /** Kiểm cấu hình trước khi mở. Không có tác dụng phụ lên tiến trình. */
+  private prepare(id: string) {
     const profile = this.profiles.get(id)
     if (profile.deletedAt) throw new IsolaError('ARCHIVED')
     const exe = this.kernels.executablePath(profile.kernel)
@@ -124,10 +195,15 @@ export class LaunchService extends EventEmitter {
     if (extensionDirs.some((d) => d.includes(','))) {
       throw new IsolaError('EXT_PATH_INVALID', 'Đường dẫn dữ liệu Isola chứa dấu phẩy')
     }
+    return { profile, exe, fingerprint, extensionDirs }
+  }
 
-    this.starting.add(id)
+  private async doLaunch(id: string): Promise<void> {
+    // Đọc lại cấu hình: profile có thể đã được sửa trong lúc chờ.
+    const { profile, exe, fingerprint, extensionDirs } = this.prepare(id)
     let relay: Relay | null = null
     try {
+      await this.cleaning.get(id)
       let proxyTimezone: string | null = null
       let proxyCountry: string | null = null
       let proxyIp: string | null = null
@@ -217,6 +293,8 @@ export class LaunchService extends EventEmitter {
         'about:blank'
       ]
 
+      if (this.aborting.has(id)) throw new IsolaError('LAUNCH_CANCELLED')
+
       // fd 3: Chrome đọc lệnh CDP; fd 4: Chrome ghi phản hồi.
       const proc = spawn(exe, args, { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] })
       const exited = new Promise<void>((resolve) => proc.once('exit', () => resolve()))
@@ -303,7 +381,12 @@ export class LaunchService extends EventEmitter {
         if (this.running.get(id) === entry) this.running.delete(id)
         this.profiles.setStatus(id, 'idle')
         audit(this.db, 'close', id, { pid: entry.pid, code, signal })
+        if (getSetting(this.db, 'clearCacheOnClose') === '1') {
+          const task = clearChromeCache(userDataDir).finally(() => this.cleaning.delete(id))
+          this.cleaning.set(id, task)
+        }
         this.emitStatus({ id, status: 'idle' })
+        this.pump()
       })
 
       // Khi người dùng đóng hết cửa sổ (dấu X), Chrome có thể treo lại (vẫn còn client CDP + timer cookie)
@@ -312,12 +395,12 @@ export class LaunchService extends EventEmitter {
       controller.arm()
     } catch (err) {
       // Ghi lỗi mở để người dùng xem lại ở Nhật ký. Mã lỗi không chứa password (xem IsolaError).
-      audit(this.db, 'launch_failed', id, { error: err instanceof IsolaError ? err.message || err.code : 'INTERNAL' })
+      if (!(err instanceof IsolaError && err.code === 'LAUNCH_CANCELLED'))
+        audit(this.db, 'launch_failed', id, { error: err instanceof IsolaError ? err.message || err.code : 'INTERNAL' })
       throw err
     } finally {
       // Chỉ còn khác null khi launch lỗi giữa chừng.
       await relay?.close().catch(() => {})
-      this.starting.delete(id)
     }
   }
 
@@ -333,8 +416,22 @@ export class LaunchService extends EventEmitter {
     this.cookies.saveBackup(id, cookies)
   }
 
-  /** Đóng êm qua CDP để Chrome ghi cookie xuống đĩa; quá 5 giây thì kill cả cây process. */
+  /**
+   * Đóng êm qua CDP để Chrome ghi cookie xuống đĩa; quá 5 giây thì kill cả cây process.
+   * Profile đang chờ thì bỏ khỏi hàng đợi; đang mở dở thì hủy lần mở đó.
+   */
   async stop(id: string): Promise<void> {
+    if (this.isQueued(id)) {
+      this.queue = this.queue.filter((q) => q !== id)
+      this.emitStatus({ id, status: 'idle' })
+      return
+    }
+    const opening = this.starting.get(id)
+    if (opening) {
+      this.aborting.add(id)
+      await opening.catch(() => {})
+      this.aborting.delete(id)
+    }
     const r = this.running.get(id)
     if (!r) return
     if (r.cookieTimer) clearInterval(r.cookieTimer)
@@ -346,10 +443,20 @@ export class LaunchService extends EventEmitter {
       killTree(r.proc)
       await r.exited
     }
+    await this.cleaning.get(id)
   }
 
   async stopAll(): Promise<void> {
-    await Promise.all([...this.running.keys()].map((id) => this.stop(id)))
+    // Bỏ hàng đợi trước, nếu không mỗi profile đóng lại nhường chỗ cho một profile chờ mở lên.
+    const waiting = this.queue
+    this.queue = []
+    for (const id of waiting) this.emitStatus({ id, status: 'idle' })
+    // Lần mở dở có thể đang chờ proxy trả lời; không để nó giữ app khi thoát.
+    const opening = Promise.all([...this.starting.keys()].map((id) => this.stop(id)))
+    await Promise.all([
+      ...[...this.running.keys()].filter((id) => !this.starting.has(id)).map((id) => this.stop(id)),
+      Promise.race([opening, delay(STOP_GRACE_MS * 2)])
+    ])
   }
 
   /** Ghi trang tự kiểm vào thư mục profile và trả về file:// URL để mở làm tab đầu. */

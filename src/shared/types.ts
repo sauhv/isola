@@ -2,7 +2,10 @@
 
 export type Result<T> = { ok: true; data: T } | { ok: false; error: string }
 
-export type ProfileStatus = 'idle' | 'running' | 'archived'
+/** 'queued' chỉ có lúc app chạy (đang chờ đến lượt mở), không lưu trong DB. */
+export type ProfileStatus = 'idle' | 'queued' | 'running' | 'archived'
+/** Kết quả bấm Mở: đã mở xong, hoặc đã vào hàng đợi vì hết chỗ. */
+export type StartResult = 'started' | 'queued'
 
 /** Seed fingerprint (SPEC-003 §4). Sinh một lần khi tạo profile; không random lại khi mở. */
 export type Seed = {
@@ -221,6 +224,10 @@ export interface SettingsInfo {
   labelWindows: boolean
   /** ID extension riêng cho mỗi profile (chống liên kết chéo). */
   isolateExtId: boolean
+  /** Số profile được chạy đồng thời; vượt thì xếp hàng. */
+  maxRunning: number
+  /** Xóa cache Chrome mỗi khi profile đóng (giữ cookie và dữ liệu trang). */
+  clearCacheOnClose: boolean
 }
 export type UpdateStatus = 'dev' | 'available' | 'latest' | 'error'
 
@@ -362,6 +369,8 @@ export interface ExtensionUpdateInfo {
 export interface ProfileStatusEvent {
   id: string
   status: ProfileStatus
+  /** Lỗi khi mở profile từ hàng đợi, dạng "CODE" hoặc "CODE: chi tiết". */
+  error?: string
 }
 
 export interface IsolaApi {
@@ -374,8 +383,11 @@ export interface IsolaApi {
     archive(id: string): Promise<Result<null>>
     restore(id: string): Promise<Result<null>>
     purge(id: string, confirmed: boolean): Promise<Result<null>>
-    start(id: string): Promise<Result<null>>
+    start(id: string): Promise<Result<StartResult>>
+    /** Đóng profile; nếu đang chờ thì bỏ khỏi hàng đợi. */
     stop(id: string): Promise<Result<null>>
+    /** Dung lượng thư mục từng profile (byte), theo id. */
+    diskUsage(ids: string[]): Promise<Result<Record<string, number>>>
     /** Đổi fingerprint có chủ đích (audit seed_rotate). */
     setFingerprint(id: string, fp: ProfileFingerprint): Promise<Result<Profile>>
     /** Nâng kernel: đổi profile sang kernel major cao hơn, giữ nguyên thiết bị (audit kernel_upgrade). */
@@ -433,6 +445,8 @@ export interface IsolaApi {
     installUpdate(): Promise<Result<null>>
     setLabelWindows(on: boolean): Promise<Result<null>>
     setIsolateExtId(on: boolean): Promise<Result<null>>
+    setMaxRunning(n: number): Promise<Result<null>>
+    setClearCacheOnClose(on: boolean): Promise<Result<null>>
   }
   proxies: {
     list(): Promise<Result<Proxy[]>>

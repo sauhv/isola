@@ -50,6 +50,16 @@ addDict({
     'Giúp biết cửa sổ nào thuộc profile nào (hiện [tên] trước tiêu đề mọi tab). Mặc định tắt vì website có thể đọc được tiêu đề — bật khi bạn ưu tiên dễ nhận biết hơn độ ẩn.',
     'Shows which window belongs to which profile ([name] before every tab title). Off by default because sites can read the title — turn on when recognisability matters more than stealth.'
   ],
+  'set.maxRunning': ['Số profile chạy cùng lúc', 'Profiles running at once'],
+  'set.maxRunningNote': [
+    'Mở quá số này thì profile vào hàng đợi và tự mở khi có profile khác đóng. Mỗi profile là một Chrome riêng, nên đặt theo RAM của máy.',
+    'Beyond this number, profiles wait in a queue and open automatically when another closes. Each profile is a separate Chrome, so set this to suit your RAM.'
+  ],
+  'set.clearCache': ['Xóa cache khi đóng profile', 'Clear cache when a profile closes'],
+  'set.clearCacheNote': [
+    'Giảm dung lượng ổ đĩa. Cookie, đăng nhập và dữ liệu extension được giữ nguyên; trang web tải chậm hơn một chút ở lần mở sau.',
+    'Saves disk space. Cookies, logins and extension data are kept; sites load a little slower next time.'
+  ],
   'set.isolateExt': ['ID extension riêng cho mỗi profile', 'Unique extension ID per profile'],
   'set.isolateExtNote': [
     'Mỗi profile nạp extension với ID khác nhau để website không liên kết chéo các profile qua cùng một extension. Tốn thêm dung lượng (mỗi profile một bản sao). Mặc định tắt.',
@@ -199,6 +209,7 @@ addDict({
   'err.UID_TOO_MANY': ['Quá nhiều UID, tối đa mỗi lần', 'Too many UIDs, max per run'],
   'err.NAME_TAKEN': ['Tên này đã được dùng.', 'This name is already in use.'],
   'err.ALREADY_RUNNING': ['Profile đang chạy.', 'Profile is already running.'],
+  'err.LAUNCH_CANCELLED': ['Đã hủy mở profile.', 'Opening the profile was cancelled.'],
   'err.PROFILE_RUNNING': ['Hãy đóng profile trước.', 'Please close the profile first.'],
   'err.ARCHIVED': ['Profile đã lưu trữ.', 'Profile is archived.'],
   'err.NOT_ARCHIVED': ['Profile chưa được lưu trữ.', 'Profile is not archived.'],
@@ -346,6 +357,10 @@ addDict({
   'pt.anyTag': ['Mọi tag', 'Any tag'],
   'pt.searchPh': ['Tìm theo tên, số, ID, ghi chú, IP, nền tảng', 'Search by name, no., ID, notes, IP, platform'],
   'pt.openedN': ['Đang mở ({n})', 'Open ({n})'],
+  'pt.queuedN': ['Đang chờ ({n})', 'Queued ({n})'],
+  'pt.cancelQueue': ['Hủy chờ', 'Cancel'],
+  'pt.queuedTitle': ['Đang chờ đến lượt mở. Đổi giới hạn trong Cài đặt.', 'Waiting for its turn to open. Change the limit in Settings.'],
+  'pt.colSize': ['Dung lượng', 'Size'],
   'pt.moveGroup': ['Chuyển nhóm', 'Move group'],
   'pt.share': ['Chia sẻ', 'Share'],
   'pt.shareProfile': ['Chia sẻ profile', 'Share profile'],

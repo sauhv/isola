@@ -23,6 +23,12 @@ export function countryName(code: string | null | undefined): string {
   }
 }
 
+export function formatBytes(n: number): string {
+  if (n >= 1024 ** 3) return `${(n / 1024 ** 3).toFixed(1)} GB`
+  if (n >= 1024 ** 2) return `${(n / 1024 ** 2).toFixed(1)} MB`
+  return `${Math.round(n / 1024)} KB`
+}
+
 const pad = (n: number) => String(n).padStart(2, '0')
 
 /** Ngày và giờ tách hai dòng như bảng profile: "10-07" / "11:02:07". */

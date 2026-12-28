@@ -6,7 +6,7 @@ import type { ImportConflict, ImportStep, ProfileInput, Result } from '../../sha
 import { backupNow, getSetting, listBackupInfo, setSetting, type Db } from '../db'
 import { paths } from '../paths'
 import { checkForUpdatesNow, installPendingUpdate, pendingUpdateVersion } from '../updater'
-import { IsolaError } from '../errors'
+import { errorPayload, IsolaError } from '../errors'
 import { CookieParseError, parseCookies, type CookieParam } from '../engine/cookies'
 import { BUNDLE_PASSWORD_MIN, decryptBundle, encryptBundle, type EncryptedBundle } from '../engine/bundleCrypto'
 import { DEFAULT_KERNEL_ID, findSupportedKernel } from '../engine/kernels'
@@ -17,7 +17,8 @@ import type { CookieService } from '../services/cookieService'
 import type { KernelService } from '../services/kernelService'
 import type { ExtensionService } from '../services/extensionService'
 import type { GeoService } from '../services/geoService'
-import type { LaunchService } from '../services/launchService'
+import type { DiskService } from '../services/diskService'
+import { maxRunning, type LaunchService } from '../services/launchService'
 import type { ProfileService } from '../services/profileService'
 import type { ProxyService } from '../services/proxyService'
 import type { ProfileBundle, TransferService } from '../services/transferService'
@@ -147,6 +148,7 @@ export interface Services {
   extensions: ExtensionService
   cookies: CookieService
   launcher: LaunchService
+  disk: DiskService
   kernels: KernelService
   transfer: TransferService
   db: Db
@@ -282,17 +284,17 @@ function handle<A extends z.ZodTypeAny[], T>(
       return { ok: true, data: await fn(...args) }
     } catch (err) {
       // Dạng "CODE" hoặc "CODE: chi tiết". Chi tiết không bao giờ chứa password (xem proxyService.errMessage).
-      if (err instanceof IsolaError)
-        return { ok: false, error: err.message && err.message !== err.code ? `${err.code}: ${err.message}` : err.code }
-      console.error(`[ipc] ${channel}`, err)
-      return { ok: false, error: 'INTERNAL' }
+      if (!(err instanceof IsolaError)) console.error(`[ipc] ${channel}`, err)
+      return { ok: false, error: errorPayload(err) }
     }
   })
 }
 
 export function registerIpc(s: Services): void {
   handle(Channels.appVersion, [], () => app.getVersion())
-  handle(Channels.profilesList, [profileFilter], (f) => s.profiles.list(f ?? {}))
+  handle(Channels.profilesList, [profileFilter], (f) =>
+    s.profiles.list(f ?? {}).map((p) => (s.launcher.isQueued(p.id) ? { ...p, status: 'queued' as const } : p))
+  )
   // Cookie đọc trước khi tạo/sửa để lỗi định dạng không để lại profile dở.
   const readCookies = (text: string | undefined): CookieParam[] | null => {
     if (text === undefined || !text.trim()) return null
@@ -448,11 +450,17 @@ export function registerIpc(s: Services): void {
       throw err
     }
   })
-  handle(Channels.profilesArchive, [id], (pid) => (s.profiles.archive(pid), null))
+  handle(Channels.profilesArchive, [id], async (pid) => {
+    // Đang chờ hoặc đang mở dở thì hủy trước, để không mở lên một profile đã vào thùng rác.
+    if (!s.launcher.isRunning(pid)) await s.launcher.stop(pid)
+    s.profiles.archive(pid)
+    return null
+  })
   handle(Channels.profilesRestore, [id], (pid) => (s.profiles.restore(pid), null))
   handle(Channels.profilesPurge, [id, z.boolean()], (pid, confirmed) => (s.profiles.purge(pid, confirmed), null))
-  handle(Channels.profilesStart, [id], async (pid) => (await s.launcher.start(pid), null))
+  handle(Channels.profilesStart, [id], (pid) => s.launcher.start(pid))
   handle(Channels.profilesStop, [id], async (pid) => (await s.launcher.stop(pid), null))
+  handle(Channels.profilesDiskUsage, [z.array(id).max(1000)], (ids) => s.disk.usage(ids))
 
   handle(Channels.groupsList, [], () => s.profiles.listGroups())
   handle(Channels.groupsCreate, [name], (n) => s.profiles.createGroup(n))
@@ -468,11 +476,19 @@ export function registerIpc(s: Services): void {
     backups: listBackupInfo(paths.backups(s.dataRoot)),
     pendingUpdate: pendingUpdateVersion(),
     labelWindows: getSetting(s.db, 'labelWindows') === '1',
-    isolateExtId: getSetting(s.db, 'isolateExtId') === '1'
+    isolateExtId: getSetting(s.db, 'isolateExtId') === '1',
+    maxRunning: maxRunning(s.db),
+    clearCacheOnClose: getSetting(s.db, 'clearCacheOnClose') === '1'
   }))
   handle(Channels.settingsInstallUpdate, [], () => (installPendingUpdate(), null))
   handle(Channels.settingsSetLabel, [z.boolean()], (on) => (setSetting(s.db, 'labelWindows', on ? '1' : '0'), null))
   handle(Channels.settingsSetIsolateExt, [z.boolean()], (on) => (setSetting(s.db, 'isolateExtId', on ? '1' : '0'), null))
+  handle(Channels.settingsSetMaxRunning, [z.number().int().min(1).max(500)], (n) => {
+    setSetting(s.db, 'maxRunning', String(n))
+    s.launcher.pump() // tăng giới hạn thì mở tiếp hàng đợi ngay
+    return null
+  })
+  handle(Channels.settingsSetClearCache, [z.boolean()], (on) => (setSetting(s.db, 'clearCacheOnClose', on ? '1' : '0'), null))
   handle(Channels.settingsOpenData, [], async () => (await shell.openPath(s.dataRoot), null))
   handle(Channels.settingsOpenBackups, [], async () => {
     const { mkdirSync } = await import('node:fs')

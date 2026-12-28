@@ -12,6 +12,7 @@ import { CookieService } from './services/cookieService'
 import { ExtensionService } from './services/extensionService'
 import { GeoService } from './services/geoService'
 import { KernelService } from './services/kernelService'
+import { DiskService } from './services/diskService'
 import { LaunchService } from './services/launchService'
 import { TransferService } from './services/transferService'
 import { ProfileService } from './services/profileService'
@@ -212,11 +213,12 @@ if (!app.requestSingleInstanceLock()) {
       extensions.reconcile()
       extensions.cleanup()
       launcher = new LaunchService({ db, dataRoot, profiles, kernels, proxies, extensions, cookies, geo })
+      const disk = new DiskService(dataRoot, launcher)
       const transfer = new TransferService(db, profiles, proxies, cookies, launcher)
       // Trả null khi cửa sổ đã bị hủy: event (vd profile con thoát) đến sau khi đóng app
       // không được gọi webContents.send trên object đã destroyed (gây crash main process).
       const liveWindow = () => (mainWindow && !mainWindow.isDestroyed() ? mainWindow : null)
-      registerIpc({ profiles, proxies, geo, extensions, cookies, launcher, kernels, transfer, db: database, dataRoot, window: liveWindow })
+      registerIpc({ profiles, proxies, geo, extensions, cookies, launcher, disk, kernels, transfer, db: database, dataRoot, window: liveWindow })
     } catch (err) {
       dialog.showErrorBox('Isola không khởi động được', String(err))
       app.exit(1)
