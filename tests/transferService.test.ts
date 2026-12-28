@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { openDatabase, type Db } from '../src/main/db'
 import type { CookieParam } from '../src/main/engine/cookies'
+import { decryptBundle, encryptBundle } from '../src/main/engine/bundleCrypto'
 import { CookieService } from '../src/main/services/cookieService'
 import type { LaunchService } from '../src/main/services/launchService'
 import { ProfileService } from '../src/main/services/profileService'
@@ -79,6 +80,49 @@ describe('TransferService', () => {
     expect(b.proxies.exportConfig(upx.id)).toMatchObject({ host: '1.2.3.4', password: 'p@ss' })
     // cookie được xếp chờ nạp
     expect(b.cookies.pending(imp.id)).toHaveLength(1)
+  })
+
+  it('profile đang đóng: xuất cookie từ bản tự sao lưu, cookie chờ nạp ghi đè bản cũ', async () => {
+    const p = a.profiles.create({ name: 'Closed' })
+    a.cookies.saveBackup(p.id, [...COOKIES, { ...COOKIES[0], name: 'other', value: 'keep' }])
+    const first = await a.transfer.export([p.id])
+    expect(first.profiles[0].cookies?.map((c) => c.value)).toEqual(['abc123', 'keep'])
+
+    a.cookies.stage(p.id, [{ ...COOKIES[0], value: 'new' }])
+    const second = await a.transfer.export([p.id])
+    expect(second.profiles[0].cookies?.map((c) => c.value)).toEqual(['new', 'keep'])
+  })
+
+  it('profile đang chạy nhưng đọc CDP lỗi: dùng bản tự sao lưu', async () => {
+    const p = a.profiles.create({ name: 'Broken' })
+    a.cookies.saveBackup(p.id, COOKIES)
+    const broken = {
+      isRunning: () => true,
+      exportCookies: async () => {
+        throw new Error('cdp')
+      }
+    } as unknown as LaunchService
+    const bundle = await new TransferService(a.db, a.profiles, a.proxies, a.cookies, broken).export([p.id])
+    expect(bundle.profiles[0].cookies).toEqual(COOKIES)
+  })
+
+  it('mã hóa file .isola: đúng mật khẩu mở được, sai mật khẩu hoặc file bị sửa thì từ chối', async () => {
+    const p = a.profiles.create({ name: 'Secret' })
+    a.cookies.saveBackup(p.id, COOKIES)
+    const file = await encryptBundle(JSON.stringify(await a.transfer.export([p.id])), 'mật khẩu 1'.normalize('NFC'))
+    expect(JSON.stringify(file)).not.toContain('abc123')
+    expect(Buffer.from(file.data, 'base64').toString('utf8')).not.toContain('abc123')
+
+    const plain = await decryptBundle(file, 'mật khẩu 1'.normalize('NFD'))
+    expect(b.transfer.import(JSON.parse(plain)).imported).toBe(1)
+    expect(b.cookies.pending(b.profiles.list()[0].id)).toEqual(COOKIES)
+
+    await expect(decryptBundle(file, 'sai mật khẩu')).rejects.toMatchObject({ code: 'BUNDLE_PASSWORD' })
+    const data = Buffer.from(file.data, 'base64')
+    data[0] ^= 1
+    await expect(decryptBundle({ ...file, data: data.toString('base64') }, 'mật khẩu 1')).rejects.toMatchObject({
+      code: 'BUNDLE_PASSWORD'
+    })
   })
 
   it('nhập hai lần: tên trùng thêm hậu tố, proxy trùng điểm đến không tạo lại', async () => {

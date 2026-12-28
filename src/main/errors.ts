@@ -28,6 +28,7 @@ export type ErrorCode =
   | 'EXT_NOT_STORE'
   | 'EXT_PATH_INVALID'
   | 'BUNDLE_INVALID'
+  | 'BUNDLE_PASSWORD'
   | 'UID_NONE'
   | 'UID_TOO_MANY'
   | 'KERNEL_NOT_NEWER'

@@ -8,6 +8,7 @@ import { formatDate } from '../lib/format'
 import { useI18n } from '../lib/i18n'
 import { call, isola } from '../lib/isola'
 import { toast } from '../lib/toast'
+import { useProfileTransfer } from '../lib/useProfileTransfer'
 
 function fmtSize(n: number): string {
   return n > 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${Math.round(n / 1024)} KB`
@@ -17,6 +18,7 @@ export default function SettingsPage() {
   const { t } = useI18n()
   const [info, setInfo] = useState<SettingsInfo | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
+  const transfer = useProfileTransfer()
   const [upd, setUpd] = useState<UpdateStatus | null>(null)
 
   const reload = useCallback(async () => {
@@ -56,9 +58,7 @@ export default function SettingsPage() {
     run('exportAll', async () => {
       const list = await call(isola().profiles.list())
       if (list.length === 0) return toast(t('set.noProfiles'), 'info')
-      if (!confirm(t('pt.exportWarn', { n: list.length }))) return
-      const r = await call(isola().profiles.exportProfiles(list.map((p) => p.id)))
-      if (r.saved) toast(t('pt.exportedProfiles', { n: r.count }), 'success')
+      transfer.startExport(list.map((p) => p.id))
     })
 
   const updText: Record<UpdateStatus, string> = {
@@ -171,15 +171,13 @@ export default function SettingsPage() {
             <button className="small" disabled={busy === 'exportAll'} onClick={exportAll}>
               <Upload size={14} /> {t('set.exportAll')}
             </button>
-            <button className="small" onClick={() => run('import', async () => {
-              const r = await call(isola().profiles.importProfiles())
-              if (r) toast(r.warnings.length ? t('pt.importedWarn', { n: r.imported, w: r.warnings.length }) : t('pt.imported', { n: r.imported }), r.warnings.length ? 'info' : 'success')
-            })}>
+            <button className="small" disabled={transfer.importing} onClick={transfer.startImport}>
               <Download size={14} /> {t('pt.import')}
             </button>
           </div>
         </section>
       </div>
+      {transfer.dialog}
     </>
   )
 }

@@ -1,5 +1,6 @@
 import { app, dialog, ipcMain, screen, shell, type BrowserWindow, type OpenDialogOptions } from 'electron'
 import { readFileSync, writeFileSync } from 'node:fs'
+import { basename } from 'node:path'
 import { z } from 'zod'
 import type { ProfileInput, Result } from '../../shared/types'
 import { backupNow, getSetting, listBackupInfo, setSetting, type Db } from '../db'
@@ -7,6 +8,7 @@ import { paths } from '../paths'
 import { checkForUpdatesNow, installPendingUpdate, pendingUpdateVersion } from '../updater'
 import { IsolaError } from '../errors'
 import { CookieParseError, parseCookies, type CookieParam } from '../engine/cookies'
+import { BUNDLE_PASSWORD_MIN, decryptBundle, encryptBundle, type EncryptedBundle } from '../engine/bundleCrypto'
 import { DEFAULT_KERNEL_ID, findSupportedKernel } from '../engine/kernels'
 import { compatibleEntries } from '../engine/catalog'
 import { generateSeed, SeedError } from '../engine/seed'
@@ -156,7 +158,8 @@ export interface Services {
 // Bundle .isola khi nhập: kiểm hình dạng thô; seed/catalog được ProfileService kiểm kỹ lúc dựng lại.
 const bundleCookie = z
   .object({
-    name: z.string().max(256),
+    // Cookie thật từ trình duyệt: Chrome cho tên + giá trị tới 4096 byte.
+    name: z.string().max(4096),
     value: z.string().max(8192),
     url: z.string().max(2048).optional(),
     domain: z.string().max(256).optional(),
@@ -190,7 +193,7 @@ const bundleProfile = z
     notes: z.string().max(5000).nullable(),
     fingerprint: z.object({ catalogId: z.string().max(100), seed: z.record(z.string(), z.unknown()) }).strict(),
     proxy: bundleProxy.nullable(),
-    cookies: z.array(bundleCookie).max(5000).nullable()
+    cookies: z.array(bundleCookie).max(10_000).nullable()
   })
   .strict()
 const profileBundle = z
@@ -201,6 +204,31 @@ const profileBundle = z
     profiles: z.array(bundleProfile).min(1).max(5000)
   })
   .strict()
+
+const encryptedBundle = z
+  .object({
+    isola: z.literal('profiles-encrypted'),
+    version: z.literal(1),
+    salt: z.string().max(100),
+    iv: z.string().max(100),
+    tag: z.string().max(100),
+    data: z.string()
+  })
+  .strict()
+
+function parseJson(text: string): unknown {
+  try {
+    return JSON.parse(text)
+  } catch {
+    throw new IsolaError('BUNDLE_INVALID', 'File không phải JSON hợp lệ')
+  }
+}
+
+function parseBundle(raw: unknown): ProfileBundle {
+  const parsed = profileBundle.safeParse(raw)
+  if (!parsed.success) throw new IsolaError('BUNDLE_INVALID', parsed.error.issues[0]?.message)
+  return parsed.data as ProfileBundle
+}
 
 /** Hộp thoại chọn .crx/.zip hoặc thư mục extension. null nếu người dùng hủy. */
 async function pickExtensionPath(win: BrowserWindow | null, kind: 'file' | 'folder'): Promise<string | null> {
@@ -308,17 +336,21 @@ export function registerIpc(s: Services): void {
     writeFileSync(res.filePath, JSON.stringify(cookies, null, 2))
     return { saved: true, count: cookies.length }
   })
-  handle(Channels.profilesExport, [z.array(id).min(1).max(5000)], async (ids) => {
+  handle(Channels.profilesExport, [z.array(id).min(1).max(5000), z.string().min(BUNDLE_PASSWORD_MIN).max(200)], async (ids, password) => {
     const bundle = await s.transfer.export(ids)
+    const count = bundle.profiles.length
+    const withoutCookies = bundle.profiles.filter((p) => !p.cookies).length
     const win = s.window()
     const stamp = new Date().toISOString().slice(0, 10)
     const defaultName = ids.length === 1 ? `${s.profiles.get(ids[0]).name.replace(/[^\w.-]+/g, '_').slice(0, 40)}.isola` : `profiles-${stamp}.isola`
     const opts = { defaultPath: defaultName, filters: [{ name: 'Isola bundle', extensions: ['isola'] }] }
     const res = win ? await dialog.showSaveDialog(win, opts) : await dialog.showSaveDialog(opts)
-    if (res.canceled || !res.filePath) return { saved: false, count: bundle.profiles.length }
-    writeFileSync(res.filePath, JSON.stringify(bundle, null, 2))
-    return { saved: true, count: bundle.profiles.length }
+    if (res.canceled || !res.filePath) return { saved: false, count, withoutCookies }
+    writeFileSync(res.filePath, JSON.stringify(await encryptBundle(JSON.stringify(bundle), password)))
+    return { saved: true, count, withoutCookies }
   })
+  // File .isola có mật khẩu vừa chọn, chờ người dùng nhập mật khẩu (vẫn ở dạng mã hóa).
+  let pendingImport: EncryptedBundle | null = null
   handle(Channels.profilesImport, [], async () => {
     const win = s.window()
     const opts: OpenDialogOptions = {
@@ -333,21 +365,28 @@ export function registerIpc(s: Services): void {
     }
     const r = win ? await dialog.showOpenDialog(win, opts) : await dialog.showOpenDialog(opts)
     if (r.canceled || r.filePaths.length === 0) return null
+    pendingImport = null
     const file = r.filePaths[0]
     const lower = file.toLowerCase()
     // Nhận diện theo đuôi file: .xlsx (nhị phân), .csv (text), còn lại là bundle .isola (JSON).
     if (lower.endsWith('.xlsx')) return s.transfer.importXlsx(readFileSync(file))
     const text = readFileSync(file, 'utf8')
     if (lower.endsWith('.csv')) return s.transfer.importCsv(text)
-    let raw: unknown
-    try {
-      raw = JSON.parse(text)
-    } catch {
-      throw new IsolaError('BUNDLE_INVALID', 'File không phải JSON hợp lệ')
+    const raw = parseJson(text)
+    if ((raw as { isola?: unknown } | null)?.isola === 'profiles-encrypted') {
+      const parsed = encryptedBundle.safeParse(raw)
+      if (!parsed.success) throw new IsolaError('BUNDLE_INVALID', parsed.error.issues[0]?.message)
+      pendingImport = parsed.data
+      return { passwordRequired: true as const, fileName: basename(file) }
     }
-    const parsed = profileBundle.safeParse(raw)
-    if (!parsed.success) throw new IsolaError('BUNDLE_INVALID', parsed.error.issues[0]?.message)
-    return s.transfer.import(parsed.data as ProfileBundle)
+    // File .isola cũ (không mật khẩu) vẫn nhập được.
+    return s.transfer.import(parseBundle(raw))
+  })
+  handle(Channels.profilesImportEncrypted, [z.string().min(1).max(200)], async (password) => {
+    if (!pendingImport) throw new IsolaError('NOT_FOUND', 'Chưa chọn file .isola')
+    const result = s.transfer.import(parseBundle(parseJson(await decryptBundle(pendingImport, password))))
+    pendingImport = null
+    return result
   })
   handle(Channels.fingerprintsCatalog, [], () =>
     compatibleEntries(s.profiles.host).map((e) => ({ id: e.id, label: e.label, os: e.os, gpuVendor: e.gpuVendor }))

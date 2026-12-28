@@ -29,6 +29,7 @@ export const Channels = {
   profilesRestoreCookies: 'profiles:restore-cookies',
   profilesExport: 'profiles:export',
   profilesImport: 'profiles:import',
+  profilesImportEncrypted: 'profiles:import-encrypted',
   fingerprintsCatalog: 'fingerprints:catalog',
   fingerprintsPreview: 'fingerprints:preview',
   proxiesTestDraft: 'proxies:test-draft',

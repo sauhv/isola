@@ -65,9 +65,15 @@ function normalizeCookie(c: CookieParam): CookieParam {
   return out
 }
 
+/** Gộp hai danh sách cookie; trùng tên + domain + path thì `newer` thắng. */
+function mergeCookies(older: CookieParam[], newer: CookieParam[]): CookieParam[] {
+  const key = (c: CookieParam) => JSON.stringify([c.name, c.domain ?? (c.url ? new URL(c.url).hostname : ''), c.path || '/'])
+  return [...new Map([...older, ...newer].map((c) => [key(c), c])).values()]
+}
+
 /**
  * Xuất/nhập profile ra file .isola để sao lưu và chuyển máy.
- * Bundle chứa cookie và password proxy ở dạng giải mã — người dùng được cảnh báo trước khi xuất.
+ * Bundle chứa cookie và password proxy ở dạng giải mã — phải mã hóa (engine/bundleCrypto) trước khi ghi ra đĩa.
  */
 export class TransferService {
   constructor(
@@ -78,7 +84,7 @@ export class TransferService {
     private readonly launcher: LaunchService
   ) {}
 
-  /** Gói các profile đã chọn thành bundle. Cookie lấy từ phiên đang chạy nếu mở, nếu không thì lấy cookie đang chờ nạp. */
+  /** Gói các profile đã chọn thành bundle. Cookie lấy từ phiên đang chạy nếu mở, nếu không thì lấy từ DB. */
   async export(ids: string[]): Promise<ProfileBundle> {
     const profiles: BundledProfile[] = []
     for (const id of ids) {
@@ -90,10 +96,10 @@ export class TransferService {
         try {
           cookies = await this.launcher.exportCookies(id)
         } catch {
-          cookies = this.cookies.pending(id)
+          cookies = this.storedCookies(id)
         }
       } else {
-        cookies = this.cookies.pending(id)
+        cookies = this.storedCookies(id)
       }
       // Cookie từ CDP có nhiều trường thừa; chỉ giữ đúng CookieParam để bundle gọn và qua kiểm khi nhập.
       cookies = cookies ? cookies.map(normalizeCookie) : null
@@ -114,6 +120,11 @@ export class TransferService {
       audit(this.db, 'profile_export', id, { cookies: cookies?.length ?? 0, hasProxy: !!proxy })
     }
     return { isola: 'profiles', version: BUNDLE_VERSION, exportedAt: new Date().toISOString(), profiles }
+  }
+
+  /** Cookie đã lưu trong DB: bản tự sao lưu lần chạy cuối, cộng cookie chờ nạp (sẽ ghi đè ở lần mở tới). */
+  private storedCookies(id: string): CookieParam[] {
+    return mergeCookies(this.cookies.backup(id)?.cookies ?? [], this.cookies.pending(id) ?? [])
   }
 
   /** Dựng lại các profile từ bundle. Best-effort: lỗi profile nào thì ghi cảnh báo, không chặn cả lô. */

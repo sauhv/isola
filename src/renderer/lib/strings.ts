@@ -223,6 +223,7 @@ addDict({
   'err.EXT_NOT_STORE': ['Extension này không đến từ Web Store. Dùng Cập nhật từ file.', 'This extension did not come from the Web Store. Use Update from file.'],
   'err.EXT_PATH_INVALID': ['Đường dẫn extension không dùng được.', 'The extension path is not usable.'],
   'err.BUNDLE_INVALID': ['File .isola không hợp lệ.', 'The .isola file is not valid.'],
+  'err.BUNDLE_PASSWORD': ['Sai mật khẩu hoặc file đã bị hỏng.', 'Wrong password or damaged file.'],
   'err.INTERNAL': ['Lỗi nội bộ. Xem log để biết thêm.', 'Internal error. See the log for details.']
 })
 
@@ -389,9 +390,21 @@ addDict({
   'pt.exported': ['Đã xuất {n} cookie.', 'Exported {n} cookies.'],
   'pt.import': ['Nhập', 'Import'],
   'pt.importTitle': ['Nhập profile từ file .isola, .csv hoặc .xlsx', 'Import profiles from a .isola, .csv or .xlsx file'],
-  'pt.exportWarn': [
-    'Xuất {n} profile ra file .isola? File chứa cookie và password proxy ở dạng giải mã — giữ cẩn thận, chỉ chia sẻ cho người tin tưởng.',
-    'Export {n} profiles to a .isola file? The file contains cookies and proxy passwords in decrypted form — keep it safe and only share with people you trust.'
+  'bp.exportTitle': ['Đặt mật khẩu cho file .isola', 'Set a password for the .isola file'],
+  'bp.exportNote': [
+    'Xuất {n} profile kèm cookie và password proxy. File được mã hóa bằng mật khẩu này; quên mật khẩu thì không mở lại được.',
+    'Exports {n} profiles with cookies and proxy passwords. The file is encrypted with this password; if you forget it, the file cannot be opened.'
+  ],
+  'bp.importTitle': ['Nhập mật khẩu file .isola', 'Enter the .isola file password'],
+  'bp.importNote': ['File {file} được bảo vệ bằng mật khẩu.', '{file} is password-protected.'],
+  'bp.password': ['Mật khẩu', 'Password'],
+  'bp.repeat': ['Nhập lại mật khẩu', 'Repeat password'],
+  'bp.export': ['Xuất', 'Export'],
+  'bp.tooShort': ['Mật khẩu cần ít nhất {n} ký tự.', 'The password needs at least {n} characters.'],
+  'bp.mismatch': ['Hai lần nhập mật khẩu không khớp.', 'The passwords do not match.'],
+  'pt.exportedNoCookies': [
+    'Đã xuất {n} profile, trong đó {m} profile không có cookie. Nếu đã đăng nhập, hãy mở các profile đó rồi xuất lại.',
+    'Exported {n} profiles; {m} have no cookies. If they are logged in, open them and export again.'
   ],
   'pt.exportedProfiles': ['Đã xuất {n} profile ra file .isola.', 'Exported {n} profiles to a .isola file.'],
   'pt.imported': ['Đã nhập {n} profile.', 'Imported {n} profiles.'],

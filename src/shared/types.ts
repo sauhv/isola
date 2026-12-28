@@ -368,10 +368,15 @@ export interface IsolaApi {
     syncCookies(id: string): Promise<Result<{ count: number; updatedAt: string } | null>>
     /** Khôi phục: nạp lại cookie đã sao lưu vào hàng chờ, áp khi mở lần tới. */
     restoreCookies(id: string): Promise<Result<{ count: number }>>
-    /** Xuất các profile đã chọn ra file .isola (cấu hình + fingerprint + proxy + cookie). */
-    exportProfiles(ids: string[]): Promise<Result<{ saved: boolean; count: number }>>
-    /** Nhập profile từ file .isola do người dùng chọn. null nếu người dùng hủy hộp thoại. */
-    importProfiles(): Promise<Result<ProfileImportResult | null>>
+    /** Xuất các profile đã chọn ra file .isola mã hóa bằng mật khẩu (cấu hình + fingerprint + proxy + cookie). */
+    exportProfiles(
+      ids: string[],
+      password: string
+    ): Promise<Result<{ saved: boolean; count: number; withoutCookies: number }>>
+    /** Nhập profile từ file người dùng chọn. null nếu hủy; file có mật khẩu thì gọi tiếp importEncrypted. */
+    importProfiles(): Promise<Result<ProfileImportResult | { passwordRequired: true; fileName: string } | null>>
+    /** Mở file .isola có mật khẩu vừa chọn ở importProfiles. Sai mật khẩu thì gọi lại được. */
+    importEncrypted(password: string): Promise<Result<ProfileImportResult>>
   }
   fingerprints: {
     catalog(): Promise<Result<CatalogOption[]>>
