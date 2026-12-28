@@ -88,6 +88,11 @@ export class LaunchService extends EventEmitter {
     this.geo = deps.geo
   }
 
+  /** Đang chạy hoặc đang mở dở: không được đổi cấu hình lúc này. */
+  isBusy(id: string): boolean {
+    return this.isRunning(id) || this.starting.has(id)
+  }
+
   isRunning(id: string): boolean {
     const r = this.running.get(id)
     return !!r && r.proc.exitCode === null && r.proc.signalCode === null

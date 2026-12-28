@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { existsSync, readdirSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
+import { isDeepStrictEqual } from 'node:util'
 import type {
   ActivityEntry,
   BulkCreateInput,
@@ -328,6 +329,61 @@ export class ProfileService {
       throw err
     }
     return this.get(id)
+  }
+
+  /** Mã nhận dạng đi theo profile qua file .isola (xem migration 011). */
+  originId(id: string): string {
+    const row = this.db.prepare('SELECT COALESCE(origin_id, id) AS origin FROM profiles WHERE id = ?').get(id) as
+      | { origin: string }
+      | undefined
+    if (!row) throw new IsolaError('NOT_FOUND', `Không có profile ${id}`)
+    return row.origin
+  }
+
+  /** Profile (kể cả trong thùng rác) mang mã nhận dạng này, null nếu chưa có trên máy. */
+  findByOrigin(originId: string): Profile | null {
+    const row = this.db.prepare('SELECT id FROM profiles WHERE COALESCE(origin_id, id) = ?').get(originId) as
+      | { id: string }
+      | undefined
+    return row ? this.get(row.id) : null
+  }
+
+  /** Profile đang dùng có đúng tên này mà chưa gắn với mã của máy khác. */
+  findUnlinkedByName(name: string): Profile[] {
+    const rows = this.db
+      .prepare('SELECT id FROM profiles WHERE name = ? AND deleted_at IS NULL AND origin_id IS NULL')
+      .all(name) as { id: string }[]
+    return rows.map((r) => this.get(r.id))
+  }
+
+  setOrigin(id: string, originId: string): void {
+    this.db.prepare('UPDATE profiles SET origin_id = ? WHERE id = ?').run(originId, id)
+  }
+
+  /**
+   * Nhận kernel + fingerprint từ file nhập. Trả false và giữ nguyên bản trên máy nếu không hợp với máy này
+   * hoặc kernel cũ hơn (Chrome không mở an toàn được user-data của bản mới hơn).
+   */
+  adoptFingerprint(id: string, kernelId: string, fp: ProfileFingerprint): boolean {
+    const p = this.get(id)
+    const kernel = findSupportedKernel(kernelId)
+    if (!kernel || kernel.major < (findSupportedKernel(p.kernel)?.major ?? 0)) return false
+    let checked: ProfileFingerprint
+    try {
+      checked = this.checkFingerprint(fp, kernel)
+    } catch (err) {
+      if (err instanceof IsolaError && err.code === 'SEED_INVALID') return false
+      throw err
+    }
+    if (p.kernel === kernel.id && isDeepStrictEqual(p.fingerprint, checked)) return true
+    this.db.transaction(() => {
+      this.db
+        .prepare('UPDATE fingerprints SET seed_json = ?, catalog_id = ? WHERE id = (SELECT fingerprint_id FROM profiles WHERE id = ?)')
+        .run(JSON.stringify(checked.seed), checked.catalogId, id)
+      this.db.prepare('UPDATE profiles SET kernel = ?, updated_at = ? WHERE id = ?').run(kernel.id, now(), id)
+      audit(this.db, 'seed_rotate', id, { reason: 'import', catalogId: checked.catalogId })
+    })()
+    return true
   }
 
   archive(id: string): void {

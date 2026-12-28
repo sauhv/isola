@@ -1,7 +1,9 @@
+import { randomUUID } from 'node:crypto'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import type { ProfileImportResult } from '../src/shared/types'
 import { openDatabase, type Db } from '../src/main/db'
 import type { CookieParam } from '../src/main/engine/cookies'
 import { decryptBundle, encryptBundle } from '../src/main/engine/bundleCrypto'
@@ -22,7 +24,7 @@ interface Ctx {
 }
 
 // LaunchService giả: TransferService chỉ gọi isRunning + exportCookies.
-const fakeLauncher = { isRunning: () => false, exportCookies: async () => [] } as unknown as LaunchService
+const fakeLauncher = { isRunning: () => false, isBusy: () => false, exportCookies: async () => [] } as unknown as LaunchService
 
 function makeCtx(): Ctx {
   const root = mkdtempSync(join(tmpdir(), 'isola-tr-'))
@@ -38,6 +40,8 @@ function makeCtx(): Ctx {
 const COOKIES: CookieParam[] = [
   { name: 'sid', value: 'abc123', domain: '.example.com', path: '/', secure: true, httpOnly: true, sameSite: 'Lax' }
 ]
+
+const outcomes = (r: ProfileImportResult) => r.items.map((i) => i.outcome)
 
 let a: Ctx
 let b: Ctx
@@ -68,7 +72,7 @@ describe('TransferService', () => {
     expect(bundle.profiles[0].groupName).toBe('Shop A')
 
     const res = b.transfer.import(bundle)
-    expect(res).toEqual({ imported: 1, warnings: [] })
+    expect(res).toEqual({ items: [{ name: 'Acc 1', outcome: 'created', notes: [] }] })
 
     const [imp] = b.profiles.list()
     expect(imp.name).toBe('Acc 1')
@@ -114,7 +118,7 @@ describe('TransferService', () => {
     expect(Buffer.from(file.data, 'base64').toString('utf8')).not.toContain('abc123')
 
     const plain = await decryptBundle(file, 'mật khẩu 1'.normalize('NFD'))
-    expect(b.transfer.import(JSON.parse(plain)).imported).toBe(1)
+    expect(outcomes(b.transfer.import(JSON.parse(plain)))).toEqual(['created'])
     expect(b.cookies.pending(b.profiles.list()[0].id)).toEqual(COOKIES)
 
     await expect(decryptBundle(file, 'sai mật khẩu')).rejects.toMatchObject({ code: 'BUNDLE_PASSWORD' })
@@ -125,13 +129,13 @@ describe('TransferService', () => {
     })
   })
 
-  it('nhập hai lần: tên trùng thêm hậu tố, proxy trùng điểm đến không tạo lại', async () => {
+  it('nhập hai lần, chọn tạo mới: tên trùng thêm hậu tố, proxy trùng điểm đến không tạo lại', async () => {
     const px = a.proxies.create({ type: 'http', host: '9.9.9.9', port: 8080 })
     const p = a.profiles.create({ name: 'Dup', proxyId: px.id })
     const bundle = await a.transfer.export([p.id])
 
     b.transfer.import(bundle)
-    b.transfer.import(bundle)
+    b.transfer.import(bundle, { 0: 'create' })
 
     const names = b.profiles.list().map((x) => x.name).sort()
     expect(names).toEqual(['Dup', 'Dup 2'])
@@ -154,7 +158,7 @@ describe('TransferService', () => {
       { name: 'sid', value: 'x', path: '/', secure: true, httpOnly: false, domain: '.a.com', sameSite: 'Lax', expires: 123 }
     ])
     // và nhập lại được (qua đúng hình dạng CookieParam)
-    expect(b.transfer.import(bundle).imported).toBe(1)
+    expect(outcomes(b.transfer.import(bundle))).toEqual(['created'])
   })
 
   it('seed lệch máy: sinh fingerprint mới và báo cảnh báo, không chặn', async () => {
@@ -164,8 +168,7 @@ describe('TransferService', () => {
     bundle.profiles[0].fingerprint = { catalogId: 'không-tồn-tại', seed: { version: 1, bogus: true } }
 
     const res = b.transfer.import(bundle)
-    expect(res.imported).toBe(1)
-    expect(res.warnings).toEqual([{ name: 'Seed', reason: 'FINGERPRINT_REGENERATED' }])
+    expect(res.items).toEqual([{ name: 'Seed', outcome: 'created', notes: ['FINGERPRINT_REGENERATED'] }])
     expect(b.profiles.list()[0].fingerprint).not.toBeNull()
   })
 
@@ -177,8 +180,7 @@ describe('TransferService', () => {
       ',Shop,,,,true'
     ].join('\n')
     const res = a.transfer.importCsv(csv)
-    expect(res.imported).toBe(2)
-    expect(res.warnings).toHaveLength(1) // dòng thiếu tên
+    expect(outcomes(res)).toEqual(['created', 'created', 'failed']) // dòng thiếu tên
 
     const list = a.profiles.list()
     const accA = list.find((p) => p.name === 'Acc A')!
@@ -189,5 +191,102 @@ describe('TransferService', () => {
     const accB = list.find((p) => p.name === 'Acc B')!
     expect(accB.proxyId).toBeTruthy()
     expect(a.proxies.list().some((x) => x.host === '9.9.9.9' && x.type === 'socks5')).toBe(true)
+  })
+
+  describe('nhập lại profile đã có', () => {
+    const opened = (c: Ctx, id: string, at: string) =>
+      c.db.prepare("INSERT INTO audit_log (id, at, action, profile_id, detail) VALUES (?, ?, 'open', ?, '{}')").run(randomUUID(), at, id)
+
+    it('nhận ra theo mã dù đã đổi tên; cập nhật tại chỗ, đổi mật khẩu proxy; chuyển ngược về máy gốc vẫn khớp', async () => {
+      const px = a.proxies.create({ type: 'http', host: '9.9.9.9', port: 8080, username: 'u', password: 'old' })
+      const p = a.profiles.create({ name: 'Shop', proxyId: px.id, tags: ['x'] })
+      a.cookies.stage(p.id, COOKIES)
+      b.transfer.import(await a.transfer.export([p.id]))
+      const local = b.profiles.list()[0]
+
+      a.profiles.update(p.id, { name: 'Shop mới', tags: ['y'], notes: 'n' })
+      a.proxies.update(px.id, { password: 'new' })
+      a.cookies.stage(p.id, [{ ...COOKIES[0], value: 'v2' }])
+      const bundle = await a.transfer.export([p.id])
+      expect(b.transfer.conflicts(bundle)).toMatchObject([
+        { index: 0, matchedBy: 'id', targetId: local.id, targetName: 'Shop', localNewer: false, archived: false }
+      ])
+      expect(() => b.transfer.import(bundle)).toThrow() // chưa chọn cách xử lý thì không ghi gì
+      const res = b.transfer.import(bundle, { 0: 'update' })
+      expect(res.items).toEqual([{ name: 'Shop mới', outcome: 'updated', notes: ['PROXY_PASSWORD_UPDATED'] }])
+
+      const list = b.profiles.list()
+      expect(list).toHaveLength(1)
+      expect(list[0]).toMatchObject({ id: local.id, name: 'Shop mới', notes: 'n', tags: [{ name: 'y' }] })
+      expect(b.proxies.list()).toHaveLength(1)
+      expect(b.proxies.exportConfig(list[0].proxyId!).password).toBe('new')
+      expect(b.cookies.pending(local.id)?.[0].value).toBe('v2')
+
+      expect(a.transfer.conflicts(await b.transfer.export([local.id]))).toMatchObject([{ matchedBy: 'id', targetId: p.id }])
+    })
+
+    it('bỏ qua: không đổi gì; tạo mới: bản mới có mã riêng, mã gốc vẫn thuộc profile cũ', async () => {
+      const p = a.profiles.create({ name: 'P' })
+      const bundle = await a.transfer.export([p.id])
+      b.transfer.import(bundle)
+      const before = b.profiles.list()[0]
+      bundle.profiles[0].notes = 'từ file'
+      expect(outcomes(b.transfer.import(bundle, { 0: 'skip' }))).toEqual(['skipped'])
+      expect(b.profiles.list()).toEqual([before])
+
+      expect(outcomes(b.transfer.import(bundle, { 0: 'create' }))).toEqual(['created'])
+      expect(b.profiles.list()).toHaveLength(2)
+      expect(b.transfer.conflicts(bundle)).toMatchObject([{ targetId: before.id }])
+    })
+
+    it('cảnh báo khi máy này dùng gần đây hơn file', async () => {
+      const p = a.profiles.create({ name: 'P' })
+      opened(a, p.id, '2026-01-02T00:00:00.000Z')
+      const bundle = await a.transfer.export([p.id])
+      b.transfer.import(bundle)
+      const id = b.profiles.list()[0].id
+      expect(b.transfer.conflicts(bundle)[0].localNewer).toBe(false)
+      opened(b, id, '2026-01-03T00:00:00.000Z')
+      expect(b.transfer.conflicts(bundle)[0]).toMatchObject({ localNewer: true, localUsedAt: '2026-01-03T00:00:00.000Z' })
+      opened(a, p.id, '2026-01-04T00:00:00.000Z')
+      expect(b.transfer.conflicts(await a.transfer.export([p.id]))[0].localNewer).toBe(false)
+    })
+
+    it('file cũ hoặc profile chưa gắn mã: khớp theo tên duy nhất, cập nhật xong thì nhớ mã', async () => {
+      const p = a.profiles.create({ name: 'Trùng' })
+      const local = b.profiles.create({ name: 'Trùng' })
+      const bundle = await a.transfer.export([p.id])
+      expect(b.transfer.conflicts(bundle)).toMatchObject([{ matchedBy: 'name', targetId: local.id }])
+      b.transfer.import(bundle, { 0: 'update' })
+      expect(b.transfer.conflicts(bundle)).toMatchObject([{ matchedBy: 'id', targetId: local.id }])
+
+      const { originId, usedAt, ...old } = (await a.transfer.export([a.profiles.create({ name: 'Cũ' }).id])).profiles[0]
+      const v1 = { isola: 'profiles' as const, version: 1 as const, exportedAt: '2026-01-01T00:00:00.000Z', profiles: [old] }
+      b.profiles.create({ name: 'Cũ' })
+      expect(b.transfer.conflicts(v1)).toMatchObject([{ matchedBy: 'name', fileUsedAt: v1.exportedAt }])
+      b.profiles.create({ name: 'Cũ' })
+      expect(b.transfer.conflicts(v1)).toEqual([])
+      expect(b.transfer.import(v1).items).toEqual([{ name: 'Cũ 2', outcome: 'created', notes: ['NAME_AMBIGUOUS'] }])
+    })
+
+    it('thùng rác được khôi phục; file thiếu cookie/kernel lạ thì giữ bản trên máy; đang chạy thì không ghi', async () => {
+      const p = a.profiles.create({ name: 'P' })
+      const bundle = await a.transfer.export([p.id])
+      b.transfer.import(bundle)
+      const local = b.profiles.list()[0]
+      b.cookies.saveBackup(local.id, COOKIES)
+      b.profiles.archive(local.id)
+      bundle.profiles[0].kernel = 'khong-co'
+      expect(b.transfer.conflicts(bundle)[0].archived).toBe(true)
+      expect(b.transfer.import(bundle, { 0: 'update' }).items[0].notes).toEqual(['RESTORED', 'FINGERPRINT_KEPT', 'COOKIES_KEPT'])
+      expect(b.profiles.get(local.id)).toMatchObject({ deletedAt: null, kernel: local.kernel, fingerprint: local.fingerprint })
+      expect(b.cookies.backup(local.id)?.cookies).toEqual(COOKIES)
+
+      const busy = { ...fakeLauncher, isBusy: () => true } as unknown as LaunchService
+      const t = new TransferService(b.db, b.profiles, b.proxies, b.cookies, busy)
+      bundle.profiles[0].name = 'Không được đổi'
+      expect(t.import(bundle, { 0: 'update' }).items).toMatchObject([{ outcome: 'failed', notes: ['PROFILE_RUNNING'] }])
+      expect(b.profiles.get(local.id).name).toBe('P')
+    })
   })
 })

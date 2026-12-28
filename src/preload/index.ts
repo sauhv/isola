@@ -33,7 +33,9 @@ const api: IsolaApi = {
     restoreCookies: (id) => invoke(Channels.profilesRestoreCookies, id),
     exportProfiles: (ids, password) => invoke(Channels.profilesExport, ids, password),
     importProfiles: () => invoke(Channels.profilesImport),
-    importEncrypted: (password) => invoke(Channels.profilesImportEncrypted, password)
+    importEncrypted: (password) => invoke(Channels.profilesImportEncrypted, password),
+    importResolve: (actions) => invoke(Channels.profilesImportResolve, actions),
+    importCancel: () => invoke(Channels.profilesImportCancel)
   },
   fingerprints: {
     catalog: () => invoke(Channels.fingerprintsCatalog),

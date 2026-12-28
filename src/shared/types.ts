@@ -173,11 +173,37 @@ export interface BulkCreateResult {
   errors: { index: number; name: string; reason: string }[]
 }
 
+export type ImportAction = 'update' | 'skip' | 'create'
+export type ImportOutcome = 'created' | 'updated' | 'skipped' | 'failed'
+
 export interface ProfileImportResult {
-  imported: number
-  /** Cảnh báo theo từng profile, ví dụ fingerprint phải sinh lại vì seed lệch máy. */
-  warnings: { name: string; reason: string }[]
+  /** Kết quả từng profile. `notes` là mã ghi chú (ir.note.*) hoặc lỗi dạng "CODE: chi tiết". */
+  items: { name: string; outcome: ImportOutcome; notes: string[] }[]
 }
+
+/** Profile trong file .isola trùng với profile đã có trên máy, chờ người dùng chọn cách xử lý. */
+export interface ImportConflict {
+  /** Vị trí trong file. */
+  index: number
+  name: string
+  targetId: string
+  targetName: string
+  targetSerial: number
+  /** 'id' = cùng mã nhận dạng (chắc chắn); 'name' = chỉ trùng tên (đoán). */
+  matchedBy: 'id' | 'name'
+  localUsedAt: string | null
+  fileUsedAt: string | null
+  /** Bản trên máy được dùng sau bản trong file: cập nhật sẽ thay cookie mới bằng cookie cũ. */
+  localNewer: boolean
+  running: boolean
+  archived: boolean
+  hasCookies: boolean
+}
+
+export type ImportStep =
+  | { kind: 'password'; fileName: string }
+  | { kind: 'review'; conflicts: ImportConflict[]; newCount: number }
+  | { kind: 'done'; result: ProfileImportResult }
 
 export interface BackupInfo {
   name: string
@@ -373,10 +399,14 @@ export interface IsolaApi {
       ids: string[],
       password: string
     ): Promise<Result<{ saved: boolean; count: number; withoutCookies: number }>>
-    /** Nhập profile từ file người dùng chọn. null nếu hủy; file có mật khẩu thì gọi tiếp importEncrypted. */
-    importProfiles(): Promise<Result<ProfileImportResult | { passwordRequired: true; fileName: string } | null>>
+    /** Nhập profile từ file người dùng chọn. null nếu hủy; bước trả về cho biết cần mật khẩu hay cần chọn cách xử lý. */
+    importProfiles(): Promise<Result<ImportStep | null>>
     /** Mở file .isola có mật khẩu vừa chọn ở importProfiles. Sai mật khẩu thì gọi lại được. */
-    importEncrypted(password: string): Promise<Result<ProfileImportResult>>
+    importEncrypted(password: string): Promise<Result<ImportStep>>
+    /** Chạy bước nhập đang chờ, với lựa chọn cho từng mục trùng (theo `index`). */
+    importResolve(actions: Record<number, ImportAction>): Promise<Result<ProfileImportResult>>
+    /** Bỏ lần nhập đang chờ. */
+    importCancel(): Promise<Result<null>>
   }
   fingerprints: {
     catalog(): Promise<Result<CatalogOption[]>>

@@ -2,7 +2,7 @@ import { app, dialog, ipcMain, screen, shell, type BrowserWindow, type OpenDialo
 import { readFileSync, writeFileSync } from 'node:fs'
 import { basename } from 'node:path'
 import { z } from 'zod'
-import type { ProfileInput, Result } from '../../shared/types'
+import type { ImportConflict, ImportStep, ProfileInput, Result } from '../../shared/types'
 import { backupNow, getSetting, listBackupInfo, setSetting, type Db } from '../db'
 import { paths } from '../paths'
 import { checkForUpdatesNow, installPendingUpdate, pendingUpdateVersion } from '../updater'
@@ -196,7 +196,10 @@ const bundleProfile = z
     cookies: z.array(bundleCookie).max(10_000).nullable()
   })
   .strict()
-const profileBundle = z
+const bundleProfileV2 = bundleProfile
+  .extend({ originId: z.string().uuid(), usedAt: z.string().datetime().nullable() })
+  .strict()
+const profileBundleV1 = z
   .object({
     isola: z.literal('profiles'),
     version: z.literal(1),
@@ -204,6 +207,10 @@ const profileBundle = z
     profiles: z.array(bundleProfile).min(1).max(5000)
   })
   .strict()
+const profileBundle = z.discriminatedUnion('version', [
+  profileBundleV1,
+  profileBundleV1.extend({ version: z.literal(2), profiles: z.array(bundleProfileV2).min(1).max(5000) }).strict()
+])
 
 const encryptedBundle = z
   .object({
@@ -351,7 +358,15 @@ export function registerIpc(s: Services): void {
   })
   // File .isola có mật khẩu vừa chọn, chờ người dùng nhập mật khẩu (vẫn ở dạng mã hóa).
   let pendingImport: EncryptedBundle | null = null
-  handle(Channels.profilesImport, [], async () => {
+  // Bundle đã đọc, chờ người dùng chọn cách xử lý profile trùng. Có cookie giải mã nên xóa ngay khi xong/hủy.
+  let pendingReview: { bundle: ProfileBundle; conflicts: ImportConflict[] } | null = null
+  const beginImport = (bundle: ProfileBundle): ImportStep => {
+    const conflicts = s.transfer.conflicts(bundle)
+    if (conflicts.length === 0) return { kind: 'done', result: s.transfer.import(bundle, {}, conflicts) }
+    pendingReview = { bundle, conflicts }
+    return { kind: 'review', conflicts, newCount: bundle.profiles.length - conflicts.length }
+  }
+  handle(Channels.profilesImport, [], async (): Promise<ImportStep | null> => {
     const win = s.window()
     const opts: OpenDialogOptions = {
       title: 'Chọn file .isola, .csv hoặc .xlsx',
@@ -366,27 +381,39 @@ export function registerIpc(s: Services): void {
     const r = win ? await dialog.showOpenDialog(win, opts) : await dialog.showOpenDialog(opts)
     if (r.canceled || r.filePaths.length === 0) return null
     pendingImport = null
+    pendingReview = null
     const file = r.filePaths[0]
     const lower = file.toLowerCase()
     // Nhận diện theo đuôi file: .xlsx (nhị phân), .csv (text), còn lại là bundle .isola (JSON).
-    if (lower.endsWith('.xlsx')) return s.transfer.importXlsx(readFileSync(file))
+    if (lower.endsWith('.xlsx')) return { kind: 'done', result: s.transfer.importXlsx(readFileSync(file)) }
     const text = readFileSync(file, 'utf8')
-    if (lower.endsWith('.csv')) return s.transfer.importCsv(text)
+    if (lower.endsWith('.csv')) return { kind: 'done', result: s.transfer.importCsv(text) }
     const raw = parseJson(text)
     if ((raw as { isola?: unknown } | null)?.isola === 'profiles-encrypted') {
       const parsed = encryptedBundle.safeParse(raw)
       if (!parsed.success) throw new IsolaError('BUNDLE_INVALID', parsed.error.issues[0]?.message)
       pendingImport = parsed.data
-      return { passwordRequired: true as const, fileName: basename(file) }
+      return { kind: 'password', fileName: basename(file) }
     }
     // File .isola cũ (không mật khẩu) vẫn nhập được.
-    return s.transfer.import(parseBundle(raw))
+    return beginImport(parseBundle(raw))
   })
   handle(Channels.profilesImportEncrypted, [z.string().min(1).max(200)], async (password) => {
     if (!pendingImport) throw new IsolaError('NOT_FOUND', 'Chưa chọn file .isola')
-    const result = s.transfer.import(parseBundle(parseJson(await decryptBundle(pendingImport, password))))
+    const step = beginImport(parseBundle(parseJson(await decryptBundle(pendingImport, password))))
     pendingImport = null
+    return step
+  })
+  handle(Channels.profilesImportResolve, [z.record(z.string(), z.enum(['update', 'skip', 'create']))], (actions) => {
+    if (!pendingReview) throw new IsolaError('NOT_FOUND', 'Không có lần nhập nào đang chờ')
+    const result = s.transfer.import(pendingReview.bundle, actions, pendingReview.conflicts)
+    pendingReview = null
     return result
+  })
+  handle(Channels.profilesImportCancel, [], () => {
+    pendingImport = null
+    pendingReview = null
+    return null
   })
   handle(Channels.fingerprintsCatalog, [], () =>
     compatibleEntries(s.profiles.host).map((e) => ({ id: e.id, label: e.label, os: e.os, gpuVendor: e.gpuVendor }))

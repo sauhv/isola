@@ -1,4 +1,4 @@
-import type { ProfileImportResult, ProxyType } from '../../shared/types'
+import type { ImportAction, ImportConflict, ProfileImportResult, ProxyType } from '../../shared/types'
 import type { Db } from '../db'
 import type { CookieParam } from '../engine/cookies'
 import { parseCsv, parseBool, splitMulti } from '../engine/csv'
@@ -35,17 +35,23 @@ export interface BundledProfile {
   fingerprint: { catalogId: string; seed: unknown }
   proxy: BundledProxy | null
   cookies: CookieParam[] | null
+  /** Mã nhận dạng để máy khác nhận ra cùng profile. Không có ở file version 1. */
+  originId?: string
+  /** Lần dùng cuối ở máy xuất, null nếu chưa mở lần nào. Không có ở file version 1. */
+  usedAt?: string | null
 }
+
+type ImportItem = ProfileImportResult['items'][number]
 
 /** Định dạng file .isola (JSON). */
 export interface ProfileBundle {
   isola: 'profiles'
-  version: 1
+  version: 1 | 2
   exportedAt: string
   profiles: BundledProfile[]
 }
 
-export const BUNDLE_VERSION = 1
+export const BUNDLE_VERSION = 2
 
 const SAME_SITE = new Set(['Strict', 'Lax', 'None'])
 
@@ -63,6 +69,12 @@ function normalizeCookie(c: CookieParam): CookieParam {
   if (c.sameSite && SAME_SITE.has(c.sameSite)) out.sameSite = c.sameSite
   if (typeof c.expires === 'number' && c.expires > 0) out.expires = c.expires
   return out
+}
+
+/** Lỗi dạng "CODE" hoặc "CODE: chi tiết", giống lỗi IPC để renderer dịch. */
+function failureText(err: unknown): string {
+  if (!(err instanceof IsolaError)) return 'INTERNAL'
+  return err.message && err.message !== err.code ? `${err.code}: ${err.message}` : err.code
 }
 
 /** Gộp hai danh sách cookie; trùng tên + domain + path thì `newer` thắng. */
@@ -115,7 +127,9 @@ export class TransferService {
         notes: p.notes,
         fingerprint: { catalogId: fp.catalogId, seed: fp.seed },
         proxy,
-        cookies: cookies && cookies.length ? cookies : null
+        cookies: cookies && cookies.length ? cookies : null,
+        originId: this.profiles.originId(id),
+        usedAt: this.usedAt(id)
       })
       audit(this.db, 'profile_export', id, { cookies: cookies?.length ?? 0, hasProxy: !!proxy })
     }
@@ -127,24 +141,87 @@ export class TransferService {
     return mergeCookies(this.cookies.backup(id)?.cookies ?? [], this.cookies.pending(id) ?? [])
   }
 
-  /** Dựng lại các profile từ bundle. Best-effort: lỗi profile nào thì ghi cảnh báo, không chặn cả lô. */
-  import(bundle: ProfileBundle): ProfileImportResult {
-    const warnings: ProfileImportResult['warnings'] = []
-    let imported = 0
-    for (const bp of bundle.profiles) {
-      const label = bp.name || '(không tên)'
-      try {
-        const groupId = bp.groupName ? this.resolveGroup(bp.groupName) : null
-        const proxyId = bp.proxy ? this.resolveProxy(bp.proxy) : null
-        const created = this.createOne(bp, groupId, proxyId, warnings)
-        if (bp.cookies && bp.cookies.length) this.cookies.stage(created.id, bp.cookies)
-        audit(this.db, 'profile_import', created.id, { cookies: bp.cookies?.length ?? 0, hasProxy: !!proxyId })
-        imported++
-      } catch (err) {
-        warnings.push({ name: label, reason: err instanceof IsolaError ? err.code : String(err) })
-      }
+  /** Lần cuối profile có phiên mới: đang chạy thì là bây giờ, không thì lần mở hoặc lần chụp cookie gần nhất. */
+  private usedAt(id: string): string | null {
+    if (this.launcher.isRunning(id)) return new Date().toISOString()
+    const opened = this.profiles.get(id).lastOpenedAt ?? ''
+    const backedUp = this.cookies.backupInfo(id)?.updatedAt ?? ''
+    return (opened > backedUp ? opened : backedUp) || null
+  }
+
+  /**
+   * Các profile trong bundle đã có trên máy: khớp theo mã nhận dạng trước, rồi tới tên. Tên chỉ tính khi
+   * duy nhất ở cả hai phía; trùng nhiều hơn thì không đoán (import ghi chú NAME_AMBIGUOUS).
+   */
+  conflicts(bundle: ProfileBundle): ImportConflict[] {
+    const claimed = new Set<string>()
+    const out: ImportConflict[] = []
+    const add = (index: number, matchedBy: ImportConflict['matchedBy'], target: ReturnType<ProfileService['get']>) => {
+      claimed.add(target.id)
+      const bp = bundle.profiles[index]
+      const localUsedAt = this.usedAt(target.id)
+      // File cũ không ghi lần dùng cuối; lúc xuất là mốc muộn nhất có thể.
+      const fileUsedAt = bp.usedAt !== undefined ? bp.usedAt : bundle.exportedAt
+      out.push({
+        index,
+        name: bp.name,
+        targetId: target.id,
+        targetName: target.name,
+        targetSerial: target.serial,
+        matchedBy,
+        localUsedAt,
+        fileUsedAt,
+        localNewer: !!localUsedAt && !(Date.parse(fileUsedAt ?? '') >= Date.parse(localUsedAt)),
+        running: this.launcher.isBusy(target.id),
+        archived: !!target.deletedAt,
+        hasCookies: !!bp.cookies?.length
+      })
     }
-    return { imported, warnings }
+    bundle.profiles.forEach((bp, i) => {
+      const target = bp.originId ? this.profiles.findByOrigin(bp.originId) : null
+      if (target && !claimed.has(target.id)) add(i, 'id', target)
+    })
+    const matched = new Set(out.map((c) => c.index))
+    bundle.profiles.forEach((bp, i) => {
+      if (matched.has(i)) return
+      const targets = this.profiles.findUnlinkedByName(bp.name.trim()).filter((p) => !claimed.has(p.id))
+      if (targets.length === 1 && this.countName(bundle, bp.name) === 1) add(i, 'name', targets[0])
+    })
+    return out.sort((a, b) => a.index - b.index)
+  }
+
+  private countName(bundle: ProfileBundle, name: string): number {
+    return bundle.profiles.filter((p) => p.name.trim() === name.trim()).length
+  }
+
+  /**
+   * Nhập bundle. Mỗi mục trong `conflicts` phải có lựa chọn trong `actions`; mục khác được tạo mới.
+   * Best-effort: mỗi profile một transaction, lỗi profile nào thì chỉ profile đó thất bại.
+   */
+  import(
+    bundle: ProfileBundle,
+    actions: Record<number, ImportAction> = {},
+    conflicts: ImportConflict[] = this.conflicts(bundle)
+  ): ProfileImportResult {
+    if (conflicts.some((c) => !actions[c.index])) throw new IsolaError('INVALID_INPUT', 'Chưa chọn cách xử lý profile trùng')
+    const byIndex = new Map(conflicts.map((c) => [c.index, c]))
+    // Tính trước khi ghi, để profile vừa tạo trong lô này không bị coi là trùng tên có sẵn.
+    const ambiguous = new Set(bundle.profiles.filter((bp, i) => !byIndex.has(i) && this.profiles.findUnlinkedByName(bp.name.trim()).length > 0))
+    const items = bundle.profiles.map((bp, i): ImportItem => {
+      const conflict = byIndex.get(i)
+      const action = conflict ? actions[i] : 'create'
+      if (action === 'skip') return { name: conflict!.targetName, outcome: 'skipped', notes: [] }
+      try {
+        return this.db.transaction(() =>
+          action === 'update'
+            ? this.updateOne(bp, conflict!)
+            : this.createOne(bp, ambiguous.has(bp) ? ['NAME_AMBIGUOUS'] : [])
+        )()
+      } catch (err) {
+        return { name: bp.name || '(không tên)', outcome: 'failed', notes: [failureText(err)] }
+      }
+    })
+    return { items }
   }
 
   /**
@@ -162,12 +239,11 @@ export class TransferService {
   }
 
   private importRows(rows: Record<string, string>[]): ProfileImportResult {
-    const warnings: ProfileImportResult['warnings'] = []
+    const items: ImportItem[] = []
     const pick = (r: Record<string, string>, ...keys: string[]) => {
       for (const k of keys) if (r[k] != null && r[k] !== '') return r[k]
       return ''
     }
-    let imported = 0
     rows.forEach((r, i) => {
       const name = pick(r, 'name', 'tên', 'ten', 't-n')
       const label = name || `dòng ${i + 2}`
@@ -200,25 +276,20 @@ export class TransferService {
           lab
         })
         audit(this.db, 'profile_import', created.id, { source: 'csv', hasProxy: !!proxyId })
-        imported++
+        items.push({ name: created.name, outcome: 'created', notes: [] })
       } catch (err) {
-        warnings.push({ name: label, reason: err instanceof IsolaError && err.message !== err.code ? err.message : err instanceof IsolaError ? err.code : String(err) })
+        items.push({ name: label, outcome: 'failed', notes: [failureText(err)] })
       }
     })
-    return { imported, warnings }
+    return { items }
   }
 
-  /** Tạo profile; nếu seed không hợp với máy này thì sinh seed mới và ghi cảnh báo. */
-  private createOne(
-    bp: BundledProfile,
-    groupId: string | null,
-    proxyId: string | null,
-    warnings: ProfileImportResult['warnings']
-  ): { id: string } {
-    const name = this.profiles.uniqueName(bp.name.trim() || 'Profile')
+  /** Tạo profile; nếu seed không hợp với máy này thì sinh seed mới và ghi chú lại. */
+  private createOne(bp: BundledProfile, notes: string[]): ImportItem {
+    const proxyId = bp.proxy ? this.resolveProxy(bp.proxy) : null
     const base = {
-      name,
-      groupId,
+      name: this.profiles.uniqueName(bp.name.trim() || 'Profile'),
+      groupId: bp.groupName ? this.resolveGroup(bp.groupName) : null,
       proxyId,
       tags: bp.tags,
       startUrls: bp.startUrls,
@@ -228,17 +299,55 @@ export class TransferService {
       lab: bp.lab,
       kernel: bp.kernel
     }
+    let created: { id: string; name: string }
     try {
-      return this.profiles.create({ ...base, fingerprint: bp.fingerprint as never })
+      created = this.profiles.create({ ...base, fingerprint: bp.fingerprint as never })
     } catch (err) {
       // Seed của máy khác (OS/GPU lệch) không qua kiểm: dựng lại với fingerprint mới.
-      if (err instanceof IsolaError && (err.code === 'SEED_INVALID' || err.code === 'KERNEL_UNKNOWN')) {
-        warnings.push({ name, reason: 'FINGERPRINT_REGENERATED' })
-        const { kernel, ...rest } = base
-        return this.profiles.create(err.code === 'KERNEL_UNKNOWN' ? rest : base)
-      }
-      throw err
+      if (!(err instanceof IsolaError && (err.code === 'SEED_INVALID' || err.code === 'KERNEL_UNKNOWN'))) throw err
+      notes.push('FINGERPRINT_REGENERATED')
+      const { kernel, ...rest } = base
+      created = this.profiles.create(err.code === 'KERNEL_UNKNOWN' ? rest : base)
     }
+    // Mã đã thuộc profile khác (người dùng chọn "Tạo mới") thì bản này là profile độc lập, có mã riêng.
+    if (bp.originId && !this.profiles.findByOrigin(bp.originId)) this.profiles.setOrigin(created.id, bp.originId)
+    if (bp.cookies?.length) this.cookies.stage(created.id, bp.cookies)
+    audit(this.db, 'profile_import', created.id, { cookies: bp.cookies?.length ?? 0, hasProxy: !!proxyId })
+    return { name: created.name, outcome: 'created', notes }
+  }
+
+  /** Thay cấu hình, proxy và cookie của profile đã có bằng bản trong file. Dữ liệu trình duyệt khác giữ nguyên. */
+  private updateOne(bp: BundledProfile, conflict: ImportConflict): ImportItem {
+    const id = conflict.targetId
+    if (this.launcher.isBusy(id)) throw new IsolaError('PROFILE_RUNNING')
+    const notes: string[] = []
+    if (this.profiles.get(id).deletedAt) {
+      this.profiles.restore(id)
+      notes.push('RESTORED')
+    }
+    const proxyId = bp.proxy ? this.resolveProxy(bp.proxy) : null
+    if (proxyId && bp.proxy!.password && this.proxies.exportConfig(proxyId).password !== bp.proxy!.password) {
+      this.proxies.update(proxyId, { password: bp.proxy!.password })
+      notes.push('PROXY_PASSWORD_UPDATED')
+    }
+    if (!this.profiles.adoptFingerprint(id, bp.kernel, bp.fingerprint as never)) notes.push('FINGERPRINT_KEPT')
+    const updated = this.profiles.update(id, {
+      name: bp.name.trim() || conflict.targetName,
+      groupId: bp.groupName ? this.resolveGroup(bp.groupName) : null,
+      proxyId,
+      tags: bp.tags,
+      startUrls: bp.startUrls,
+      username: bp.username,
+      notes: bp.notes,
+      platform: bp.platform,
+      lab: bp.lab
+    })
+    // Khớp theo tên và người dùng đã xác nhận: gắn mã để lần sau nhận ra chắc chắn.
+    if (bp.originId && !this.profiles.findByOrigin(bp.originId)) this.profiles.setOrigin(id, bp.originId)
+    if (bp.cookies?.length) this.cookies.stage(id, bp.cookies)
+    else notes.push('COOKIES_KEPT')
+    audit(this.db, 'profile_import', id, { updated: true, cookies: bp.cookies?.length ?? 0, hasProxy: !!proxyId })
+    return { name: updated.name, outcome: 'updated', notes }
   }
 
   private resolveGroup(groupName: string): string {

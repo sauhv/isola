@@ -30,6 +30,8 @@ export const Channels = {
   profilesExport: 'profiles:export',
   profilesImport: 'profiles:import',
   profilesImportEncrypted: 'profiles:import-encrypted',
+  profilesImportResolve: 'profiles:import-resolve',
+  profilesImportCancel: 'profiles:import-cancel',
   fingerprintsCatalog: 'fingerprints:catalog',
   fingerprintsPreview: 'fingerprints:preview',
   proxiesTestDraft: 'proxies:test-draft',
