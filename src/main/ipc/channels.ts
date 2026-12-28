@@ -63,8 +63,13 @@ export const Channels = {
   extensionsRemove: 'extensions:remove',
   extensionsCheckUpdates: 'extensions:check-updates',
   extensionsUpdateFromStore: 'extensions:update-from-store',
+  syncState: 'sync:state',
+  syncStart: 'sync:start',
+  syncSetPaused: 'sync:set-paused',
+  syncStop: 'sync:stop',
   uidCheckRun: 'uid-check:run',
   // main → renderer
+  evtSyncState: 'evt:sync-state',
   evtProfileStatus: 'evt:profile-status',
   evtKernelProgress: 'evt:kernel-progress',
   evtGeoProgress: 'evt:geo-progress',

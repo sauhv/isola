@@ -101,7 +101,7 @@ afterAll(async () => {
   await launcher?.stopAll()
   server?.close()
   db?.close()
-  rmSync(dataRoot, { recursive: true, force: true })
+  rmSync(dataRoot, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
 })
 
 describe('seed stability (SPEC-003 §13)', () => {

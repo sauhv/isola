@@ -62,7 +62,7 @@ afterAll(async () => {
   await up?.close()
   await target?.close()
   db?.close()
-  rmSync(dataRoot, { recursive: true, force: true })
+  rmSync(dataRoot, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
 })
 
 describe('launch với proxy', () => {

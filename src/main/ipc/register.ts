@@ -1,4 +1,4 @@
-import { app, dialog, ipcMain, screen, shell, type BrowserWindow, type OpenDialogOptions } from 'electron'
+import { app, dialog, globalShortcut, ipcMain, screen, shell, type BrowserWindow, type OpenDialogOptions } from 'electron'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { basename } from 'node:path'
 import { z } from 'zod'
@@ -21,10 +21,13 @@ import type { DiskService } from '../services/diskService'
 import { maxRunning, type LaunchService } from '../services/launchService'
 import type { ProfileService } from '../services/profileService'
 import type { ProxyService } from '../services/proxyService'
+import type { SyncService } from '../services/syncService'
 import type { ProfileBundle, TransferService } from '../services/transferService'
 import { Channels } from './channels'
 
 const id = z.string().uuid()
+/** Tạm dừng/tiếp tục đồng bộ khi đang ở cửa sổ Chrome, không cần quay lại Isola. */
+const SYNC_HOTKEY = 'CommandOrControl+Alt+P'
 const name = z.string().trim().min(1).max(100)
 const httpUrl = z
   .string()
@@ -149,6 +152,7 @@ export interface Services {
   cookies: CookieService
   launcher: LaunchService
   disk: DiskService
+  sync: SyncService
   kernels: KernelService
   transfer: TransferService
   db: Db
@@ -549,6 +553,18 @@ export function registerIpc(s: Services): void {
     return checkUids(uids, {
       onProgress: (done, total) => s.window()?.webContents.send(Channels.evtUidCheckProgress, { done, total })
     })
+  })
+
+  handle(Channels.syncState, [], () => s.sync.state())
+  handle(Channels.syncStart, [id, z.array(id).min(1).max(100)], (leader, followers) => s.sync.start(leader, followers))
+  handle(Channels.syncSetPaused, [z.boolean()], (paused) => (s.sync.setPaused(paused), null))
+  handle(Channels.syncStop, [], async () => (await s.sync.stop(), null))
+  s.sync.on('state', (state) => {
+    // Phím tắt toàn hệ thống chỉ giữ trong lúc đồng bộ, để không chiếm phím của app khác.
+    if (!state) globalShortcut.unregister(SYNC_HOTKEY)
+    else if (!globalShortcut.isRegistered(SYNC_HOTKEY))
+      globalShortcut.register(SYNC_HOTKEY, () => s.sync.setPaused(!s.sync.state()?.paused))
+    s.window()?.webContents.send(Channels.evtSyncState, state)
   })
 
   s.launcher.on('status', (e) => s.window()?.webContents.send(Channels.evtProfileStatus, e))

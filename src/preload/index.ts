@@ -101,6 +101,13 @@ const api: IsolaApi = {
   uidCheck: {
     run: (text) => invoke(Channels.uidCheckRun, text)
   },
+  sync: {
+    state: () => invoke(Channels.syncState),
+    start: (leaderId, followerIds) => invoke(Channels.syncStart, leaderId, followerIds),
+    setPaused: (paused) => invoke(Channels.syncSetPaused, paused),
+    stop: () => invoke(Channels.syncStop)
+  },
+  onSyncState: (cb) => subscribe(Channels.evtSyncState, cb),
   onUidCheckProgress: (cb) => subscribe(Channels.evtUidCheckProgress, cb)
 }
 

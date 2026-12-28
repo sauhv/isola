@@ -29,7 +29,7 @@ beforeAll(async () => {
 afterAll(async () => {
   await launcher?.stopAll()
   db?.close()
-  rmSync(dataRoot, { recursive: true, force: true })
+  rmSync(dataRoot, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
 })
 
 describe('production screen emulation', () => {

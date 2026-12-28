@@ -15,6 +15,7 @@ import {
   LayoutGrid,
   FolderInput,
   Loader2,
+  MousePointerClick,
   MapPin,
   MoreVertical,
   Pencil,
@@ -29,7 +30,7 @@ import {
   Wifi
 } from 'lucide-react'
 import { type MouseEvent as ReactMouseEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { Group, Profile, Tag } from '../../../shared/types'
+import type { Group, Profile, SyncState, Tag } from '../../../shared/types'
 import Menu from '../../components/Menu'
 import { runBatch } from '../../lib/batch'
 import { colorFor, countryName, dateTimeParts, formatBytes } from '../../lib/format'
@@ -42,6 +43,8 @@ import CellEditDialog, { type CellField } from './CellEditDialog'
 import AssignProxyDialog from './AssignProxyDialog'
 import CloneDialog from './CloneDialog'
 import MoveGroupDialog from './MoveGroupDialog'
+import SyncBar from './SyncBar'
+import SyncDialog from './SyncDialog'
 
 type SortKey = 'serial' | 'name' | 'notes' | 'lastOpened'
 const PAGE_SIZES = [20, 50, 100]
@@ -93,6 +96,8 @@ export default function ProfilesTab({ reloadTick, onCreate, onEdit }: Props) {
   const [bulkOpen, setBulkOpen] = useState(false)
   const [cloning, setCloning] = useState<Profile | null>(null)
   const [editCell, setEditCell] = useState<{ profile: Profile; field: CellField } | null>(null)
+  const [sync, setSync] = useState<SyncState | null>(null)
+  const [syncing, setSyncing] = useState<Profile[] | null>(null)
   const [sizes, setSizes] = useState<Record<string, number>>({})
   const [sizeTick, setSizeTick] = useState(0)
   const [checking, setChecking] = useState<Set<string>>(new Set())
@@ -177,6 +182,13 @@ export default function ProfilesTab({ reloadTick, onCreate, onEdit }: Props) {
     reload()
   }, [reload, reloadTick])
 
+  useEffect(() => {
+    call(isola().sync.state())
+      .then(setSync)
+      .catch(() => {})
+    return isola().onSyncState(setSync)
+  }, [])
+
   const profilesRef = useRef(profiles)
   profilesRef.current = profiles
 
@@ -250,6 +262,7 @@ export default function ProfilesTab({ reloadTick, onCreate, onEdit }: Props) {
   }, [visibleIds, sizeTick])
 
   const selectedProfiles = profiles.filter((p) => selected.has(p.id))
+  const syncable = selectedProfiles.filter((p) => p.status === 'running')
   const allOnPage = rows.length > 0 && rows.every((p) => selected.has(p.id))
 
   useEffect(() => setPage(1), [search, openedOnly, groupId, tagId, pageSize])
@@ -446,6 +459,9 @@ export default function ProfilesTab({ reloadTick, onCreate, onEdit }: Props) {
         <button disabled={bulkBusy || runningCount === 0} title={t('pt.arrangeTitle')} onClick={arrange}>
           <LayoutGrid size={15} /> {t('pt.arrange')}
         </button>
+        <button disabled={bulkBusy || !!sync || syncable.length < 2} title={t('sync.buttonTitle')} onClick={() => setSyncing(syncable)}>
+          <MousePointerClick size={15} /> {t('sync.button')}
+        </button>
         {selected.size > 0 && (
           <span className="muted" style={{ marginLeft: 4 }}>
             {t('common.selected', { n: selected.size })}
@@ -470,6 +486,7 @@ export default function ProfilesTab({ reloadTick, onCreate, onEdit }: Props) {
         </button>
       </div>
 
+      {sync && <SyncBar state={sync} nameOf={(id) => profiles.find((p) => p.id === id)?.name ?? id.slice(0, 8)} />}
       {error && (
         <div className="error-bar">
           <span>{error}</span>
@@ -756,6 +773,7 @@ export default function ProfilesTab({ reloadTick, onCreate, onEdit }: Props) {
       </div>
 
       {transfer.dialog}
+      {syncing && <SyncDialog profiles={syncing} onClose={() => setSyncing(null)} />}
       {moving && (
         <MoveGroupDialog
           profiles={moving}

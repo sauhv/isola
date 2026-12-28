@@ -9,6 +9,7 @@ export type AuditAction =
   | 'seed_rotate'
   | 'kernel_upgrade'
   | 'cookie_export'
+  | 'sync_start'
   | 'profile_export'
   | 'profile_import'
   | 'launch_failed'

@@ -54,6 +54,7 @@ type Running = {
   pid: number
   cdp: CdpPipe
   relay: Relay | null
+  controller: FingerprintController
   exited: Promise<void>
   /** Hẹn giờ tự sao lưu cookie trong lúc profile chạy. */
   cookieTimer: ReturnType<typeof setInterval> | null
@@ -120,6 +121,11 @@ export class LaunchService extends EventEmitter {
     const r = this.running.get(id)
     if (!r || r.cdp.isClosed) throw new IsolaError('NOT_FOUND', `Profile ${id} không chạy`)
     return r.cdp
+  }
+
+  /** Các tab đang mở: sessionId CDP → targetId, theo thứ tự mở. */
+  pages(id: string): ReadonlyMap<string, string> {
+    return this.running.get(id)?.controller.pages ?? new Map()
   }
 
   isQueued(id: string): boolean {
@@ -353,7 +359,7 @@ export class LaunchService extends EventEmitter {
         throw err instanceof IsolaError ? err : new IsolaError('LAUNCH_FAILED', String(err))
       }
 
-      const entry: Running = { proc, pid: proc.pid!, cdp, relay, exited, cookieTimer: null }
+      const entry: Running = { proc, pid: proc.pid!, cdp, relay, controller, exited, cookieTimer: null }
       relay = null // từ đây entry giữ relay và đóng nó khi process thoát
       // Tự sao lưu cookie định kỳ để form hiển thị cookie mới nhất kể cả khi đóng cửa sổ trực tiếp.
       if (this.cookies) {

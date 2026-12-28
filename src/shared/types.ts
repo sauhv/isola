@@ -373,6 +373,21 @@ export interface ProfileStatusEvent {
   error?: string
 }
 
+/** missing: không thấy phần tử; covered: bị popup che; tab: không có tab tương ứng; failed: lỗi khác. */
+export type SyncErrorReason = 'missing' | 'covered' | 'tab' | 'failed'
+/** Phiên đồng bộ thao tác đang chạy. */
+export interface SyncState {
+  leaderId: string
+  paused: boolean
+  followers: {
+    id: string
+    done: number
+    missed: number
+    /** target: chữ trên nút/link bị lệch (không bao giờ là nội dung đã gõ). */
+    lastError: { reason: SyncErrorReason; target: string } | null
+  }[]
+}
+
 export interface IsolaApi {
   /** Phiên bản app (app.getVersion()), hiển thị trong giao diện. */
   appVersion(): Promise<Result<string>>
@@ -487,5 +502,14 @@ export interface IsolaApi {
     /** Tách UID từ văn bản dán vào rồi check live/die. */
     run(text: string): Promise<Result<UidCheckResult[]>>
   }
+  sync: {
+    /** Phiên đang chạy, null nếu không có. */
+    state(): Promise<Result<SyncState | null>>
+    /** Lặp thao tác của profile `leaderId` sang các profile còn lại. Mọi profile phải đang chạy. */
+    start(leaderId: string, followerIds: string[]): Promise<Result<SyncState>>
+    setPaused(paused: boolean): Promise<Result<null>>
+    stop(): Promise<Result<null>>
+  }
+  onSyncState(cb: (e: SyncState | null) => void): () => void
   onUidCheckProgress(cb: (e: UidCheckProgress) => void): () => void
 }
