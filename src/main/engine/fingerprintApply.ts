@@ -129,8 +129,8 @@ export class FingerprintController {
     try {
       if (PAGE_TYPES.has(info.type)) {
         if (info.type === 'page') this.pages.set(sessionId, info.targetId)
-        // runImmediately: tab tạo bằng createTarget/popup đang giữ document đầu tiên; thiếu cờ này
-        // script chỉ chạy từ lần điều hướng sau (đo trên CfT 155). Mỗi document vẫn chỉ chạy một lần.
+        // runImmediately: tab tạo bằng createTarget/popup đang giữ document đầu tiên, script phải chạy
+        // ngay ở đó. Các document sau do Page.enable bên dưới lo. Mỗi window vẫn chỉ chạy một lần.
         // Gửi liền một mạch, không đợi từng phản hồi: tab mở bằng link target=_blank (noopener) chỉ trả
         // lời sau khi được cho chạy, nên đợi trước rồi mới cho chạy là tự khóa nhau. Chrome xử lý lệnh
         // theo đúng thứ tự gửi, nên mọi override vẫn có hiệu lực trước khi trang chạy.
@@ -139,6 +139,11 @@ export class FingerprintController {
           ...(this.titleScript
             ? [send('Page.addScriptToEvaluateOnNewDocument', { source: this.titleScript, runImmediately: true })]
             : []),
+          // Chrome chỉ chạy script đã đăng ký ở các document SAU khi Page domain được bật; thiếu lệnh này
+          // script chỉ có ở about:blank ban đầu, mọi trang thật lộ GPU/deviceMemory/canvas của máy.
+          // Phải đứng SAU các lệnh đăng ký: bật trước thì about:blank của popup chạy script hai lần, và
+          // popup cùng origin dùng lại window đó nên nhiễu bị cộng đôi (đo trên CfT 155 và 160).
+          send('Page.enable'),
           send('Emulation.setUserAgentOverride', this.userAgentOverride),
           send('Emulation.setTimezoneOverride', { timezoneId: this.fp.timezone }),
           send('Emulation.setLocaleOverride', { locale: this.fp.language }),
