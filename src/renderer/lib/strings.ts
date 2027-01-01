@@ -367,13 +367,25 @@ addDict({
   'sync.leader': ['Cửa sổ chính (bạn thao tác ở đây)', 'Main window (you work here)'],
   'sync.arrange': ['Sắp cửa sổ thành lưới trước khi bắt đầu', 'Arrange windows into a grid first'],
   'sync.note': [
-    'Mở trang, bấm, gõ và cuộn ở cửa sổ chính sẽ lặp lại ở các cửa sổ khác. Hãy để các cửa sổ ở cùng một trang trước khi bắt đầu. Ctrl+Alt+P để tạm dừng.',
-    'Page opens, clicks, typing and scrolling in the main window repeat in the others. Have every window on the same page before you start. Ctrl+Alt+P pauses.'
+    'Mọi thao tác ở cửa sổ chính, kể cả thanh địa chỉ, tab và menu của Chrome, sẽ lặp lại ngay ở các cửa sổ khác. Hãy để các cửa sổ ở cùng trang trước khi bắt đầu. Ctrl+Alt+P để tạm dừng.',
+    'Everything you do in the main window, including Chrome’s address bar, tabs and menus, repeats in the others right away. Have every window on the same page before you start. Ctrl+Alt+P pauses.'
   ],
   'sync.limits': [
-    'Chưa hỗ trợ: kéo thả, chọn file, chuột phải, nội dung trong khung nhúng (iframe) như captcha hay ô thẻ thanh toán. Nhiều trang cấm thao tác hàng loạt và có thể khóa tài khoản.',
-    'Not supported yet: drag and drop, file pickers, right-click, and embedded frames such as captchas or card fields. Many sites forbid bulk actions and may lock accounts.'
+    'Chưa hỗ trợ: kéo thả file, ảnh, link hoặc tab, chọn file, nội dung trong khung nhúng (iframe) như captcha hay ô thẻ thanh toán. Nhiều trang cấm thao tác hàng loạt và có thể khóa tài khoản.',
+    'Not supported yet: dragging files, images, links or tabs, file pickers, and embedded frames such as captchas or card fields. Many sites forbid bulk actions and may lock accounts.'
   ],
+  'sync.checking': ['Đang kiểm tra các cửa sổ…', 'Checking the windows…'],
+  'sync.checkOk': ['Các cửa sổ cùng phiên bản Chrome và ngôn ngữ.', 'All windows use the same Chrome version and language.'],
+  'sync.warnChrome': [
+    'Khác phiên bản Chrome với cửa sổ chính ({v}): {list}. Menu và một số trang sẽ khác nhau nên dễ lệch. Nên dùng cùng phiên bản.',
+    'Chrome version differs from the main window ({v}): {list}. Menus and some pages will differ, so expect misses. Use the same version if you can.'
+  ],
+  'sync.warnLang': [
+    'Khác ngôn ngữ với cửa sổ chính ({v}): {list}. Tên mục trong menu và chữ trên trang sẽ khác nhau nên dễ lệch.',
+    'Language differs from the main window ({v}): {list}. Menu items and page text will differ, so expect misses.'
+  ],
+  'sync.openTabs': ['Mở thêm tab còn thiếu cho giống cửa sổ chính: {list}', 'Open the missing tabs to match the main window: {list}'],
+  'sync.closeTabs': ['Đóng tab thừa, nội dung chưa lưu trong đó sẽ mất: {list}', 'Close extra tabs, losing anything unsaved in them: {list}'],
   'sync.start': ['Bắt đầu', 'Start'],
   'sync.running': ['Đang đồng bộ', 'Syncing'],
   'sync.paused': ['Đã tạm dừng', 'Paused'],

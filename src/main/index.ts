@@ -15,6 +15,7 @@ import { KernelService } from './services/kernelService'
 import { DiskService } from './services/diskService'
 import { LaunchService } from './services/launchService'
 import { SyncService } from './services/syncService'
+import { WinMirror } from './engine/winMirror'
 import { TransferService } from './services/transferService'
 import { ProfileService } from './services/profileService'
 import { ProxyService } from './services/proxyService'
@@ -215,7 +216,7 @@ if (!app.requestSingleInstanceLock()) {
       extensions.cleanup()
       launcher = new LaunchService({ db, dataRoot, profiles, kernels, proxies, extensions, cookies, geo })
       const disk = new DiskService(dataRoot, launcher)
-      const sync = new SyncService(database, launcher)
+      const sync = new SyncService(database, launcher, WinMirror.start)
       const transfer = new TransferService(db, profiles, proxies, cookies, launcher)
       // Trả null khi cửa sổ đã bị hủy: event (vd profile con thoát) đến sau khi đóng app
       // không được gọi webContents.send trên object đã destroyed (gây crash main process).

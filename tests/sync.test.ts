@@ -145,6 +145,15 @@ describe('synchronizer', () => {
     for (const id of [A, B]) await eventually(async () => expect(await js(id, 'scrollY')).toBe(700))
   }, 30_000)
 
+  it('lăn chuột trên iframe vẫn cuộn theo; khung tự cuộn thì không gửi', async () => {
+    for (const id of [L, A, B])
+      await js(id, `document.body.insertAdjacentHTML('beforeend','<iframe id=ad srcdoc="ad" style="position:fixed;left:300px;top:200px;width:300px;height:250px"></iframe>');0`)
+    await js(L, 'box.scrollTop = 300; 0')
+    await launcher.cdp(L).send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: 400, y: 300, deltaX: 0, deltaY: 500 }, sidOf(L))
+    for (const id of [A, B]) await eventually(async () => expect(await js(id, 'scrollY')).toBe(500))
+    expect(await js(A, 'box.scrollTop')).toBe(0)
+  }, 30_000)
+
   it('bố cục lệch vẫn bấm đúng nút; nút bị che hoặc không có thì báo lệch, không bấm bừa', async () => {
     // A: có banner đẩy trang xuống và thêm một nút lạ đứng trước → vị trí và thứ tự đều lệch.
     await js(A, `document.getElementById('top').innerHTML='<div style="height:900px">banner</div>';${button('Thich')}.insertAdjacentHTML('beforebegin','<button onclick="log.push(1)">La</button>')`)
@@ -160,6 +169,132 @@ describe('synchronizer', () => {
     expect(await logs(B)).toEqual([])
   }, 30_000)
 
+  it('link cùng đích nhưng khác chữ, link khung 0x0, và bấm vào chỗ trống', async () => {
+    // Chữ và mã theo dõi khác nhau theo profile, lại có hai link cùng đích (ảnh + tiêu đề) như YouTube.
+    for (const [id, title] of [[L, 'Ten mot'], [A, 'Ten hai'], [B, 'Ten ba']])
+      await js(id, `(()=>{const d=document.createElement('div');d.innerHTML=(${JSON.stringify(id)}===${JSON.stringify(A)}?'<a href="/khac">Chen them</a> ':'')+'<a href="/watch?v=1&pp=${title.length}x${id}">anh</a> <a id=t href="/watch?v=1&pp=${id}">${title}</a> <a id=z style="display:contents" href="/goi"><b>Bai ${title}</b></a>';document.querySelector('#top').append(d);d.addEventListener('click',e=>{e.preventDefault();log.push(e.target.closest('a').pathname+':'+e.target.closest('a').innerText)})})()`)
+    await click(`document.querySelector('#t')`)
+    await click(`document.querySelector('#z b')`)
+    for (const [id, title] of [[A, 'Ten hai'], [B, 'Ten ba']])
+      await eventually(async () => expect(await logs(id)).toEqual(['/watch:' + title, '/goi:Bai ' + title]))
+
+    // Bấm vào chữ thường mà cửa sổ kia không có: bấm đúng vị trí, trừ khi ở đó là một nút.
+    const spot = (id: string, html: string) =>
+      js(id, `(()=>{const d=document.createElement('div');d.style='position:fixed;left:300px;top:300px;width:80px;height:40px';d.innerHTML='${html}';document.body.append(d);d.addEventListener('mousedown',()=>log.push('spot'))})()`)
+    await spot(L, '<i id=spot style="display:block;width:80px;height:40px">chu</i>')
+    await spot(A, 'trong')
+    await spot(B, '<button style="width:80px;height:40px">Nguy hiem</button>')
+    await click(`document.querySelector('#spot')`)
+    await eventually(async () => expect((await logs(A)).at(-1)).toBe('spot'))
+    await eventually(() => expect(follower(B)).toMatchObject({ missed: 1, lastError: { reason: 'missing' } }))
+    expect((await logs(B)).at(-1)).not.toBe('spot')
+  }, 30_000)
+
+  it('cùng một ô nhập nhưng khác thẻ (Chrome khác phiên bản) vẫn gõ đúng ô, không nhầm sang ô mật khẩu', async () => {
+    const page = (html: string) => `document.body.innerHTML=${JSON.stringify(html)}`
+    await js(L, page('<textarea id=o></textarea><div><textarea></textarea></div>'))
+    await js(A, page('<input id=o><p><input type=text></p>'))
+    await js(B, page('<input id=o type=password><input id=k>'))
+    await click(`document.querySelector('#o')`)
+    await type('chào')
+    await eventually(async () => expect(await js(A, `document.querySelector('#o').value`)).toBe('chào'))
+    await eventually(() => expect(follower(B)).toMatchObject({ lastError: { reason: 'missing' } }))
+    expect(await js(B, `[...document.querySelectorAll('input')].map(e=>e.value).join()`)).toBe(',')
+    // Ô không có tên gì, nhưng là ô duy nhất ở mỗi bên.
+    await js(L, page('<div><textarea></textarea></div>'))
+    await js(A, page('<p><input type=text></p>'))
+    await click(`document.querySelector('textarea')`)
+    await type('mot')
+    await eventually(async () => expect(await js(A, `document.querySelector('input').value`)).toBe('mot'))
+  }, 40_000)
+
+  it('kiểm tra phiên bản và số tab; mở tab thiếu, chỉ đóng tab thừa khi được chọn', async () => {
+    await sync.stop()
+    const open = (id: string, path: string) => launcher.cdp(id).send('Target.createTarget', { url: base + path })
+    const paths = async (id: string) =>
+      Promise.all([...launcher.pages(id).keys()].slice(1).map((_k, i) => js<string>(id, 'location.pathname', i + 1)))
+    await open(L, '/hai')
+    await open(L, '/ba')
+    for (const p of ['/x1', '/x2', '/x3']) await open(B, p)
+    await eventually(async () => expect((await sync.check([L, A, B])).map((c) => c.tabs)).toEqual([3, 1, 4]))
+    const [l, a] = await sync.check([L, A])
+    expect(l.chrome).toMatch(/^\d{3}$/)
+    expect([a.chrome, a.language]).toEqual([l.chrome, l.language])
+
+    await sync.start(L, [A, B], { openTabs: true })
+    await eventually(async () => expect(await paths(A)).toEqual(['/hai', '/ba']))
+    expect(launcher.pages(B).size).toBe(4)
+    await sync.stop()
+    await sync.start(L, [A, B], { closeTabs: true })
+    expect(await paths(B)).toEqual(['/x1', '/x2'])
+    // Tab vừa mở được ghép đúng cặp.
+    await click(button('Thich'))
+    await eventually(async () => expect(await logs(A)).toEqual(['like']))
+
+    // Trả mỗi cửa sổ về một tab cho các test sau.
+    await sync.stop()
+    for (const id of [L, A, B]) {
+      const [first, ...rest] = [...launcher.pages(id).values()]
+      for (const targetId of rest) await launcher.cdp(id).send('Target.closeTarget', { targetId })
+      await eventually(async () => expect(launcher.pages(id).size).toBe(1))
+      await launcher.cdp(id).send('Target.activateTarget', { targetId: first })
+    }
+  }, 40_000)
+
+  it('đưa các cửa sổ về cùng cỡ với cửa sổ chính, giữ nguyên chỗ', async () => {
+    const win = async (id: string) =>
+      launcher.cdp(id).send<{ windowId: number; bounds: Record<string, number> }>('Browser.getWindowForTarget', { targetId: [...launcher.pages(id).values()][0] })
+    const before = await win(A)
+    const set = async (id: string, bounds: object) => launcher.cdp(id).send('Browser.setWindowBounds', { windowId: (await win(id)).windowId, bounds })
+    await set(A, { left: 40, top: 30, width: 700, height: 500 })
+    await launcher.matchWindowSize([L, A, B])
+    const main = (await win(L)).bounds
+    for (const id of [A, B]) expect((await win(id)).bounds).toMatchObject({ width: main.width, height: main.height })
+    expect((await win(A)).bounds).toMatchObject({ left: 40, top: 30 })
+    await set(A, { left: before.bounds.left, top: before.bounds.top })
+  })
+
+  it('bấm Back về trang còn trong bộ nhớ: không hỏi dồn dập, vẫn đồng bộ', async () => {
+    await js(L, 'window.kept = 1')
+    await click(button('Trang hai'))
+    await eventually(async () => expect(await js(L, 'location.pathname')).toBe('/two'))
+    await eventually(async () => expect(await js(A, 'location.pathname')).toBe('/two'))
+    await new Promise((r) => setTimeout(r, 500))
+    const cdp = launcher.cdp(L)
+    const sid = [...launcher.pages(L).keys()][0]
+    const { entries, currentIndex } = await cdp.send('Page.getNavigationHistory', {}, sid)
+    await cdp.send('Page.navigateToHistoryEntry', { entryId: entries[currentIndex - 1].id }, sid)
+    await eventually(async () => expect(await js(L, 'window.kept')).toBe(1))
+    for (const id of [A, B]) await eventually(async () => expect(await js(id, 'location.pathname')).toBe('/one'))
+
+    const send = vi.spyOn(cdp, 'send')
+    await new Promise((r) => setTimeout(r, 1_000))
+    expect(send.mock.calls.length).toBeLessThan(60)
+    send.mockRestore()
+    await click(button('Thich'))
+    for (const id of [A, B]) await eventually(async () => expect((await logs(id)).at(-1)).toBe('like'))
+  }, 30_000)
+
+  it('link chỉ có ở cửa sổ chính: cửa sổ kia tự mở trang đó, gõ tiếp vẫn khớp', async () => {
+    const add = (html: string) => js(L, `document.querySelector('#top').insertAdjacentHTML('beforeend', ${JSON.stringify(html)})`)
+    await add('<a id=own href="/rieng?id=5&fbclid=cua-L">Rieng</a>')
+    await click(`document.querySelector('#own')`)
+    for (const id of [A, B]) await eventually(async () => expect(await js(id, 'location.pathname + location.search')).toBe('/rieng?id=5'))
+    await eventually(async () => expect(await js(L, 'location.pathname + document.readyState')).toBe('/riengcomplete'))
+    await click(`document.querySelector('#name')`)
+    await type('xin')
+    for (const id of [A, B]) await eventually(async () => expect(await js(id, `document.querySelector('#name').value`)).toBe('xin'))
+    for (const id of [A, B]) expect(follower(id)).toMatchObject({ missed: 0, lastError: null })
+
+    // Trang một-khung (pushState) và link mở tab mới.
+    await add('<button id=spa onclick="history.pushState(0,0,\'/spa\')">Chi L</button>')
+    await click(`document.querySelector('#spa')`)
+    for (const id of [A, B]) await eventually(async () => expect(await js(id, 'location.pathname')).toBe('/spa'))
+    await add('<a id=tab href="/tab-rieng" target=_blank>Tab rieng</a>')
+    await click(`document.querySelector('#tab')`)
+    for (const id of [A, B]) await eventually(async () => expect([launcher.pages(id).size, await js(id, 'location.pathname')]).toEqual([2, '/tab-rieng']))
+  }, 40_000)
+
   it('link, tab mới, đóng tab và gõ địa chỉ mới', async () => {
     await click(button('Trang hai'))
     for (const id of [A, B]) await eventually(async () => expect(await js(id, 'location.pathname')).toBe('/two'))
@@ -172,13 +307,113 @@ describe('synchronizer', () => {
     for (const id of [L, A, B]) await eventually(async () => expect(await js(id, 'location.pathname+document.readyState')).toBe('/threecomplete'))
     await click(button('Thich'))
     for (const id of [A, B]) await eventually(async () => expect(await logs(id)).toEqual(['like']))
-    // Sau 3 giây không bấm gì, đổi địa chỉ là do người dùng gõ trên thanh địa chỉ.
-    await new Promise((r) => setTimeout(r, 3_100))
+    // Gõ địa chỉ ngay sau cú bấm: vẫn phải đi theo.
     await launcher.cdp(L).send('Page.navigate', { url: base + '/four' }, sidOf(L))
     for (const id of [A, B]) await eventually(async () => expect(await js(id, 'location.pathname')).toBe('/four'))
     await launcher.cdp(L).send('Target.closeTarget', { targetId: [...launcher.pages(L).values()].at(-1)! })
     for (const id of [A, B]) await eventually(() => expect(launcher.pages(id).size).toBe(before))
   }, 60_000)
+
+  it('tab trống, chuyển tab, Ctrl+bấm, Back/Forward và tải lại đi theo ngay', async () => {
+    const cdp = launcher.cdp(L)
+    const at = (id: string) => js(id, 'location.pathname')
+    const all = (fn: (id: string) => Promise<void> | void) => Promise.all([A, B].map((id) => eventually(() => fn(id))))
+    const before = launcher.pages(A).size
+    const firstTab = [...launcher.pages(L).values()].at(-1)!
+
+    await cdp.send('Target.createTarget', { url: 'chrome://newtab/' })
+    await all((id) => expect(launcher.pages(id).size).toBe(before + 1))
+    await all(async (id) => expect(await js(id, 'location.protocol')).toBe('chrome:'))
+    await cdp.send('Page.navigate', { url: base + '/typed' }, sidOf(L))
+    await all(async (id) => expect(await at(id)).toBe('/typed'))
+    expect(launcher.pages(A).size).toBe(before + 1)
+
+    // Theo dõi lệnh đưa tab lên trước ở cửa sổ làm theo.
+    const fronted: string[] = []
+    const send = launcher.cdp(A).send
+    const spy = vi.spyOn(launcher.cdp(A), 'send').mockImplementation(function (this: any, ...a: any[]) {
+      if (a[0] === 'Page.bringToFront') fronted.push(launcher.pages(A).get(a[2])!)
+      return (send as any).apply(launcher.cdp(A), a)
+    } as any)
+    await cdp.send('Target.activateTarget', { targetId: firstTab })
+    await eventually(() => expect(fronted.at(-1)).toBe([...launcher.pages(A).values()][before - 1]))
+    spy.mockRestore()
+    await cdp.send('Target.closeTarget', { targetId: [...launcher.pages(L).values()].at(-1)! })
+    await all((id) => expect(launcher.pages(id).size).toBe(before))
+
+    await click(button('Trang hai'))
+    await all(async (id) => expect(await at(id)).toBe('/two'))
+    await eventually(async () => expect(await js(L, 'location.pathname+document.readyState')).toBe('/twocomplete'))
+    const go = async (delta: number) => {
+      const h = await cdp.send('Page.getNavigationHistory', {}, sidOf(L))
+      await cdp.send('Page.navigateToHistoryEntry', { entryId: h.entries[h.currentIndex + delta].id }, sidOf(L))
+    }
+    const lengths = await Promise.all([A, B].map((id) => js(id, 'history.length')))
+    await go(-1)
+    await all(async (id) => expect(await at(id)).toBe('/one'))
+    await go(1)
+    await all(async (id) => expect(await at(id)).toBe('/two'))
+    expect(await Promise.all([A, B].map((id) => js(id, 'history.length')))).toEqual(lengths)
+    for (const id of [A, B]) await js(id, 'window.old = 1')
+    await cdp.send('Page.reload', {}, sidOf(L))
+    await all(async (id) => expect(await js(id, 'typeof old + document.readyState')).toBe('undefinedcomplete'))
+    await eventually(async () => expect(await js(L, 'document.readyState')).toBe('complete'))
+
+    // Ctrl+bấm mở tab nền, đúng một tab ở mỗi cửa sổ, trang hiện tại đứng yên.
+    const p = await js(L, `(()=>{const r=${button('Trang hai')}.getBoundingClientRect();return{x:r.x+5,y:r.y+5}})()`)
+    for (const type of ['mousePressed', 'mouseReleased'])
+      await cdp.send('Input.dispatchMouseEvent', { type, ...p, button: 'left', clickCount: 1, modifiers: 2 }, sidOf(L))
+    await all((id) => expect(launcher.pages(id).size).toBe(before + 1))
+    await new Promise((r) => setTimeout(r, 500))
+    for (const id of [L, A, B]) expect(launcher.pages(id).size).toBe(before + 1)
+    await cdp.send('Target.closeTarget', { targetId: [...launcher.pages(L).values()].at(-1)! })
+    await all((id) => expect(launcher.pages(id).size).toBe(before))
+    expect(sync.state()!.followers.map((f) => f.missed)).toEqual([0, 0])
+  }, 60_000)
+
+  it('gõ hiện theo từng phím mà không xóa trắng ô; rê chuột mở menu', async () => {
+    for (const id of [A, B])
+      await js(id, `window.seen=[]; chat.addEventListener('input',()=>seen.push(chat.value)); ${button('Thich')}.addEventListener('mouseenter',()=>log.push('hover'))`)
+    await click('chat')
+    for (const [i, c] of [...'xin chào'].entries()) {
+      await type(c)
+      await eventually(async () => expect(await js(A, 'chat.value')).toBe('xin chào'.slice(0, i + 1)))
+    }
+    expect(await js(A, 'seen')).toEqual([...'xin chào'].map((_, i) => 'xin chào'.slice(0, i + 1)))
+    // Sửa giữa chừng: phần không đổi giữ nguyên.
+    await js(L, 'chat.setSelectionRange(0, 3)')
+    await type('😀')
+    for (const id of [A, B]) await eventually(async () => expect(await js(id, 'chat.value')).toBe('😀 chào'))
+    // Gõ dồn dập thì cửa sổ kia bỏ bước giữa nhưng nội dung cuối phải đúng.
+    await click('rich')
+    for (const c of 'mot hai ba bon') await type(c)
+    for (const id of [A, B]) await eventually(async () => expect((await js(id, 'rich.innerText')).replace(/\u00a0/g, ' ')).toBe('mot hai ba bon'))
+    const p = await js(L, `(()=>{const r=${button('Thich')}.getBoundingClientRect();return{x:r.x+5,y:r.y+5}})()`)
+    await launcher.cdp(L).send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...p }, sidOf(L))
+    for (const id of [A, B]) await eventually(async () => expect(await logs(id)).toEqual(['hover']))
+  }, 30_000)
+
+  it('di chuột liên tục và kéo đi theo', async () => {
+    for (const id of [L, A, B])
+      await js(id, `document.body.insertAdjacentHTML('beforeend','<div id=pad style="position:fixed;left:300px;top:200px;width:300px;height:100px"></div>');
+        window.pts=[];for(const t of ['mousedown','mousemove','mouseup'])pad.addEventListener(t,e=>pts.push([t.slice(5),e.clientX,e.clientY,e.buttons]));0`)
+    const m = (type: string, x: number, y: number, buttons = 0) =>
+      launcher.cdp(L).send('Input.dispatchMouseEvent', { type, x, y, buttons, button: buttons || type === 'mouseReleased' ? 'left' : 'none', clickCount: 1 }, sidOf(L))
+    await m('mouseMoved', 320, 220)
+    await m('mouseMoved', 350, 230)
+    for (const id of [A, B]) await eventually(async () => expect((await js(id, 'pts')).some((p: any) => p[1] === 350 && p[2] === 230)).toBe(true))
+    await m('mousePressed', 350, 230, 1)
+    for (let x = 360; x <= 450; x += 10) await m('mouseMoved', x, 240, 1)
+    await m('mouseReleased', 450, 240)
+    for (const id of [A, B])
+      await eventually(async () => {
+        const pts = await js<any[]>(id, 'pts')
+        expect(pts.filter((p) => p[0] === 'down')).toEqual([['down', 350, 230, 1]])
+        expect(pts.filter((p) => p[0] === 'up')).toEqual([['up', 450, 240, 0]])
+        expect(pts.some((p) => p[0] === 'move' && p[1] === 450 && p[3] === 1)).toBe(true)
+      })
+    expect(follower(A).missed).toBe(0)
+  }, 30_000)
 
   it('tạm dừng, tiếp tục, dừng hẳn; trang web không thấy dấu vết của Isola', async () => {
     const globals = await js<string[]>(L, `Object.getOwnPropertyNames(window).filter(k=>/^_*isola/i.test(k))`)

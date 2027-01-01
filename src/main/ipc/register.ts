@@ -556,7 +556,13 @@ export function registerIpc(s: Services): void {
   })
 
   handle(Channels.syncState, [], () => s.sync.state())
-  handle(Channels.syncStart, [id, z.array(id).min(1).max(100)], (leader, followers) => s.sync.start(leader, followers))
+  handle(
+    Channels.syncStart,
+    [id, z.array(id).min(1).max(100), z.object({ openTabs: z.boolean().optional(), closeTabs: z.boolean().optional() })],
+    (leader, followers, options) => s.sync.start(leader, followers, options)
+  )
+  handle(Channels.syncCheck, [z.array(id).min(1).max(101)], (ids) => s.sync.check(ids))
+  handle(Channels.syncMatchSize, [z.array(id).min(1).max(101)], async (ids) => (await s.launcher.matchWindowSize(ids), null))
   handle(Channels.syncSetPaused, [z.boolean()], (paused) => (s.sync.setPaused(paused), null))
   handle(Channels.syncStop, [], async () => (await s.sync.stop(), null))
   s.sync.on('state', (state) => {

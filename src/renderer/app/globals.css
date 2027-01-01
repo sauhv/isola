@@ -1466,6 +1466,16 @@ table.resizable td {
   margin-bottom: 12px;
 }
 
+.sync-warn {
+  background: var(--warn-bg);
+  border: 1px solid var(--warn-border);
+  color: #f3d9a4;
+  border-radius: var(--radius);
+  padding: 8px 12px;
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
 .sync-miss {
   color: #ffb3b0;
   margin-top: 4px;

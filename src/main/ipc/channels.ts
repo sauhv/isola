@@ -65,6 +65,8 @@ export const Channels = {
   extensionsUpdateFromStore: 'extensions:update-from-store',
   syncState: 'sync:state',
   syncStart: 'sync:start',
+  syncCheck: 'sync:check',
+  syncMatchSize: 'sync:match-size',
   syncSetPaused: 'sync:set-paused',
   syncStop: 'sync:stop',
   uidCheckRun: 'uid-check:run',

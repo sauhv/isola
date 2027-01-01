@@ -50,6 +50,7 @@ export function maxRunning(db: Db): number {
 }
 
 type Running = {
+  language: string
   proc: ChildProcess
   pid: number
   cdp: CdpPipe
@@ -121,6 +122,15 @@ export class LaunchService extends EventEmitter {
     const r = this.running.get(id)
     if (!r || r.cdp.isClosed) throw new IsolaError('NOT_FOUND', `Profile ${id} không chạy`)
     return r.cdp
+  }
+
+  /** Ngôn ngữ Chrome đang dùng (theo IP proxy lúc mở), quyết định tên các mục trong menu. */
+  language(id: string): string {
+    return this.running.get(id)?.language ?? ''
+  }
+
+  pid(id: string): number | undefined {
+    return this.running.get(id)?.pid
   }
 
   /** Các tab đang mở: sessionId CDP → targetId, theo thứ tự mở. */
@@ -359,7 +369,7 @@ export class LaunchService extends EventEmitter {
         throw err instanceof IsolaError ? err : new IsolaError('LAUNCH_FAILED', String(err))
       }
 
-      const entry: Running = { proc, pid: proc.pid!, cdp, relay, controller, exited, cookieTimer: null }
+      const entry: Running = { proc, pid: proc.pid!, language: fp.language, cdp, relay, controller, exited, cookieTimer: null }
       relay = null // từ đây entry giữ relay và đóng nó khi process thoát
       // Tự sao lưu cookie định kỳ để form hiển thị cookie mới nhất kể cả khi đóng cửa sổ trực tiếp.
       if (this.cookies) {
@@ -539,6 +549,25 @@ export class LaunchService extends EventEmitter {
       }
     }
     return placed
+  }
+
+  /** Đưa các cửa sổ về cùng kích thước với cửa sổ đầu tiên, giữ nguyên chỗ. */
+  async matchWindowSize(ids: string[]): Promise<void> {
+    type Bounds = { width: number; height: number; windowState: string }
+    const windowOf = async (id: string) => {
+      const targetId = [...this.pages(id).values()][0]
+      return this.cdp(id).send<{ windowId: number; bounds: Bounds }>('Browser.getWindowForTarget', { targetId })
+    }
+    const { bounds } = await windowOf(ids[0])
+    const full = bounds.windowState === 'maximized' || bounds.windowState === 'fullscreen'
+    await Promise.all(
+      ids.slice(1).map(async (id) => {
+        const { windowId } = await windowOf(id)
+        const set = (b: object) => this.cdp(id).send('Browser.setWindowBounds', { windowId, bounds: b })
+        await set({ windowState: 'normal' })
+        await set(full ? { windowState: bounds.windowState } : { width: bounds.width, height: bounds.height })
+      })
+    )
   }
 
   private emitStatus(e: ProfileStatusEvent): void {

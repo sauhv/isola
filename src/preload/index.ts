@@ -103,7 +103,9 @@ const api: IsolaApi = {
   },
   sync: {
     state: () => invoke(Channels.syncState),
-    start: (leaderId, followerIds) => invoke(Channels.syncStart, leaderId, followerIds),
+    start: (leaderId, followerIds, options) => invoke(Channels.syncStart, leaderId, followerIds, options ?? {}),
+    check: (ids) => invoke(Channels.syncCheck, ids),
+    matchSize: (ids) => invoke(Channels.syncMatchSize, ids),
     setPaused: (paused) => invoke(Channels.syncSetPaused, paused),
     stop: () => invoke(Channels.syncStop)
   },

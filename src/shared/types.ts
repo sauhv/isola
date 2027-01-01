@@ -375,6 +375,19 @@ export interface ProfileStatusEvent {
 
 /** missing: không thấy phần tử; covered: bị popup che; tab: không có tab tương ứng; failed: lỗi khác. */
 export type SyncErrorReason = 'missing' | 'covered' | 'tab' | 'failed'
+/** Những thứ làm hai cửa sổ dựng khác nhau, để cảnh báo trước khi đồng bộ. */
+export interface SyncCheck {
+  id: string
+  chrome: string
+  language: string
+  tabs: number
+}
+export interface SyncOptions {
+  /** Mở thêm các tab mà cửa sổ chính có. */
+  openTabs?: boolean
+  /** Đóng tab thừa ở cửa sổ làm theo. */
+  closeTabs?: boolean
+}
 /** Phiên đồng bộ thao tác đang chạy. */
 export interface SyncState {
   leaderId: string
@@ -506,7 +519,10 @@ export interface IsolaApi {
     /** Phiên đang chạy, null nếu không có. */
     state(): Promise<Result<SyncState | null>>
     /** Lặp thao tác của profile `leaderId` sang các profile còn lại. Mọi profile phải đang chạy. */
-    start(leaderId: string, followerIds: string[]): Promise<Result<SyncState>>
+    start(leaderId: string, followerIds: string[], options?: SyncOptions): Promise<Result<SyncState>>
+    check(ids: string[]): Promise<Result<SyncCheck[]>>
+    /** Đưa các cửa sổ về cùng kích thước với cửa sổ đầu tiên, giữ nguyên chỗ. */
+    matchSize(ids: string[]): Promise<Result<null>>
     setPaused(paused: boolean): Promise<Result<null>>
     stop(): Promise<Result<null>>
   }
