@@ -6,8 +6,8 @@ import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { openDatabase, type Db } from '../src/main/db'
 import { FingerprintController } from '../src/main/engine/fingerprintApply'
-import { DEFAULT_KERNEL_ID } from '../src/main/engine/kernels'
-import type { EffectiveFingerprint } from '../src/main/engine/seed'
+import { DEFAULT_KERNEL_ID, findSupportedKernel } from '../src/main/engine/kernels'
+import { generateSeed, type EffectiveFingerprint } from '../src/main/engine/seed'
 import { ExtensionService } from '../src/main/services/extensionService'
 import { KernelService } from '../src/main/services/kernelService'
 import { LaunchService } from '../src/main/services/launchService'
@@ -58,7 +58,10 @@ beforeAll(async () => {
   const extensions = new ExtensionService(db, join(dataRoot, 'extensions'), { prodVersion: '155.0.8059.39' })
   launcher = new LaunchService({ db, dataRoot, profiles, kernels, proxies, extensions }, { extraArgs: ['--headless=new'] })
   const start = vi.spyOn(FingerprintController.prototype, 'start')
-  id = profiles.create({ name: 'O', lab: true, startUrls: [`http://127.0.0.1:${port}/main`] }).id
+  // Seed kiểu cũ: chỉ cách cũ mới lệch rect, nhờ đó phát hiện được script bị áp hai lần.
+  const fp = generateSeed(profiles.host, findSupportedKernel(DEFAULT_KERNEL_ID)!)
+  delete fp.seed.noise
+  id = profiles.create({ name: 'O', lab: true, startUrls: [`http://127.0.0.1:${port}/main`], fingerprint: fp }).id
   await launcher.start(id)
   controller = start.mock.contexts[0] as FingerprintController
   await vi.waitFor(() => expect(reports.has('/main')).toBe(true), 10_000)

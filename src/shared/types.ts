@@ -24,6 +24,11 @@ export type Seed = {
   hardware: { cores: number; memoryGb: number }
   webgl: { vendor: string; renderer: string }
   canvasNoise: number
+  /**
+   * Cách áp nhiễu. Không có = cách cũ, giữ nguyên để tài khoản đang dùng không bị đổi fingerprint.
+   * 2 = nhiễu nhất quán giữa mọi đường đọc (trang, worker, getImageData, toDataURL...), không lệch ClientRects.
+   */
+  noise?: 2
   audioNoise: number
   fonts: string[]
   webrtc: 'replace' | 'disable'

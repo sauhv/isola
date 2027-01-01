@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { CATALOG, compatibleEntries } from '../src/main/engine/catalog'
 import { parseCookies } from '../src/main/engine/cookies'
-import { buildPageScript, buildWorkerScript } from '../src/main/engine/fingerprintScript'
+import { audioGain, buildPageScript, buildWorkerScript } from '../src/main/engine/fingerprintScript'
 import { SUPPORTED_KERNELS, type SupportedKernel } from '../src/main/engine/kernels'
 import { chromeBrands, effectiveFingerprint, generateSeed, languageForCountry, validateSeed } from '../src/main/engine/seed'
 
@@ -59,6 +59,24 @@ describe('seed', () => {
     // Đúng catalog nhưng là thiết bị macOS trên máy Windows.
     const mac = generateSeed({ os: 'macos', gpuVendor: null }, kernel)
     expect(() => validateSeed(mac.catalogId, mac.seed, win)).toThrow(/không dùng được trên máy/)
+  })
+
+  it('seed mới dùng nhiễu nhất quán; seed cũ qua kiểm tra vẫn không có dấu noise', () => {
+    const { catalogId, seed } = generateSeed(win, kernel)
+    expect(seed.noise).toBe(2)
+    const { noise: _noise, ...old } = seed
+    expect(validateSeed(catalogId, old)).toStrictEqual(old)
+    expect(() => validateSeed(catalogId, { ...seed, noise: 3 })).toThrow(/noise/)
+  })
+
+  it('âm thanh: tổng biên độ (cách các trang lấy mã) gần như không trùng giữa các seed', () => {
+    // Mẫu 4500..5000 của đoạn âm thanh fingerprint thường gặp có biên độ cỡ 0.05..0.35.
+    const samples = Float32Array.from({ length: 500 }, (_, i) => Math.abs(Math.sin(i * 1.4247)) * 0.3 + 0.05)
+    const sum = (gain: number) => samples.reduce((t, v) => t + Math.fround(v * gain), 0)
+    const gains = Array.from({ length: 999 }, (_, i) => audioGain(1 + i * 10))
+    expect(new Set(gains.map(sum)).size).toBeGreaterThan(990)
+    expect(gains.map(sum)).not.toContain(sum(1))
+    for (const g of gains) expect(Math.abs(g - 1)).toBeLessThan(2e-6)
   })
 
   it('brands xếp theo thuật toán GREASE của Chromium', () => {

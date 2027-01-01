@@ -71,6 +71,7 @@ export function generateSeed(host: HostInfo, kernel: SupportedKernel, opts: Seed
     screen: { ...entry.screen, colorDepth: 24 },
     hardware: { ...entry.hardware },
     webgl: { ...entry.webgl },
+    noise: 2,
     canvasNoise: randomInt(NOISE_MIN, NOISE_MAX + 1),
     audioNoise: randomInt(NOISE_MIN, NOISE_MAX + 1),
     fonts: [],
@@ -139,6 +140,7 @@ export function validateSeed(catalogId: string, seed: unknown, host?: HostInfo):
   for (const k of ['canvasNoise', 'audioNoise'] as const) {
     if (!Number.isInteger(s[k]) || s[k] < NOISE_MIN || s[k] > NOISE_MAX) throw new SeedError(`${k} phải là số nguyên 1–9999`)
   }
+  if (s.noise !== undefined && s.noise !== 2) throw new SeedError('noise không hợp lệ')
   if (s.webrtc !== 'replace' && s.webrtc !== 'disable') throw new SeedError('webrtc không hợp lệ')
   if (s.doNotTrack != null && s.doNotTrack !== '1' && s.doNotTrack !== '0') throw new SeedError('doNotTrack không hợp lệ')
   if (!isValidLanguage(s.language)) throw new SeedError('Ngôn ngữ không hợp lệ')
@@ -159,6 +161,8 @@ export function validateSeed(catalogId: string, seed: unknown, host?: HostInfo):
     screen: { ...s.screen },
     hardware: { ...s.hardware },
     webgl: { ...s.webgl },
+    // Seed cũ không có `noise`: không thêm vào, nếu không fingerprint của profile cũ sẽ đổi.
+    ...(s.noise ? { noise: s.noise } : {}),
     canvasNoise: s.canvasNoise,
     audioNoise: s.audioNoise,
     fonts: [],

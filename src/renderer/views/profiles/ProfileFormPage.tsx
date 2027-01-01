@@ -899,7 +899,7 @@ export default function ProfileFormPage({ profile, onClose, onSaved }: Props) {
                 {noiseSwitch('AudioContext', true, true)}
                 {noiseSwitch('Media device', true, true)}
                 {noiseSwitch('WebGL Image', true, true)}
-                {noiseSwitch('ClientRects', true, true)}
+                {noiseSwitch('ClientRects', !!seed && !seed.noise, true)}
                 {noiseSwitch('SpeechVoices', false, false)}
               </div>
             </div>

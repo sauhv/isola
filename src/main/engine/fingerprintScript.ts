@@ -28,8 +28,10 @@ export function buildPageScript(fp: EffectiveFingerprint): string {
     realScreen: fp.realScreen,
     webgpuMode: fp.webgpuMode,
     webgl: s.webgl,
+    noise: s.noise,
     canvasNoise: s.canvasNoise,
     audioNoise: s.audioNoise,
+    audioGain: audioGain(s.audioNoise),
     cameras: s.mediaDevices.cameras,
     mics: s.mediaDevices.mics,
     webrtc: s.webrtc,
@@ -41,9 +43,18 @@ export function buildPageScript(fp: EffectiveFingerprint): string {
   return `(() => {
 const C = ${JSON.stringify(config)};
 ${PRELUDE}
+${CANVAS}
 ${PAGE_BODY}
 ${UA_DATA}
 })();`
+}
+
+/**
+ * Hệ số âm lượng của profile mới, lệch 0,5 đến 1,5 phần triệu. Các trang cộng biên độ của vài trăm mẫu làm mã,
+ * nên đổi lẻ tẻ vài mẫu cho rất ít tổng khác nhau (nhiều profile trùng mã); đổi đều cả đoạn thì tách được.
+ */
+export function audioGain(audioNoise: number): number {
+  return 1 + (5000 + audioNoise) * 1e-10
 }
 
 /** Script cho worker (dedicated/shared/service): WorkerNavigator không chịu ảnh hưởng của Page domain. */
@@ -55,11 +66,14 @@ export function buildWorkerScript(fp: EffectiveFingerprint): string {
     webgl: fp.seed.webgl,
     webgpuMode: fp.webgpuMode,
     webgpu: webgpuFor(fp.seed.webgl),
+    noise: fp.seed.noise,
+    canvasNoise: fp.seed.canvasNoise,
     uaData: uaDataConfig(fp)
   }
   return `(() => {
 const C = ${JSON.stringify(config)};
 ${PRELUDE}
+${CANVAS}
 if (typeof WorkerNavigator !== 'undefined') {
   getter(WorkerNavigator.prototype, 'hardwareConcurrency', () => C.cores);
   getter(WorkerNavigator.prototype, 'deviceMemory', () => C.memory);
@@ -72,9 +86,11 @@ if (typeof WorkerNavigator !== 'undefined') {
 for (const P of [globalThis.WebGLRenderingContext, globalThis.WebGL2RenderingContext]) {
   if (!P) continue;
   method(P.prototype, 'getParameter', (orig) => function (p) {
-    if (p === 0x9245) return C.webgl.vendor;
-    if (p === 0x9246) return C.webgl.renderer;
-    return orig.apply(this, arguments);
+    if (p !== 0x9245 && p !== 0x9246) return orig.apply(this, arguments);
+    // Chrome trả null khi trang chưa bật WEBGL_debug_renderer_info; vẫn trả tên GPU là lộ ngay
+    // (BrowserScan: "WebGL exception"). Profile cũ giữ cách cũ.
+    if (C.noise === 2 && orig.apply(this, arguments) === null) return null;
+    return p === 0x9245 ? C.webgl.vendor : C.webgl.renderer;
   });
 }
 // WebGPU trong worker: khớp trang chính (off = xoá gpu; match = adapter khớp WebGL; real = để nguyên).
@@ -205,14 +221,138 @@ function method(proto, prop, make) {
   const custom = make(orig);
   // Fail-safe: nếu logic ghi đè ném lỗi, lùi về hành vi gốc. Đảm bảo fingerprint không bao giờ
   // làm sập script của trang (nguyên nhân trắng màn hình trên trang nặng như đăng nhập Facebook).
-  const wrapped = function () {
+  // Viết dạng method rút gọn: giống hàm native ở chỗ không có 'prototype' và không new được.
+  const wrapped = { [prop]() {
     try { return custom.apply(this, arguments); } catch (e) { return orig.apply(this, arguments); }
-  };
+  } }[prop];
   Object.defineProperty(wrapped, 'name', { value: orig.name });
   Object.defineProperty(wrapped, 'length', { value: orig.length });
   mask(wrapped, orig.name);
   const d = Object.getOwnPropertyDescriptor(proto, prop);
   Object.defineProperty(proto, prop, { value: wrapped, writable: d.writable, enumerable: d.enumerable, configurable: true });
+}
+`
+
+/**
+ * Nhiễu canvas của profile mới, chung cho trang và worker. Nhiễu là hàm thuần của (seed, màu pixel, 4 pixel
+ * kề), áp lại lần nữa không đổi gì, nên mọi đường đọc và mọi bản sao đều cho cùng pixel. Chỉ đụng vào:
+ * - canvas có vẽ chữ hoặc đường cong (chỗ máy thật khác nhau vì khử răng cưa), hoặc canvas WebGL;
+ * - pixel khác cả 4 pixel kề. Mảng một màu, ô màu và putImageData đọc lại nguyên vẹn.
+ */
+const CANVAS = String.raw`
+if (C.noise === 2 && typeof OffscreenCanvas !== 'undefined') {
+  const OC = OffscreenCanvas, O2D = OffscreenCanvasRenderingContext2D.prototype;
+  const ocGetContext = OC.prototype.getContext;
+  const ocRead = O2D.getImageData, ocPut = O2D.putImageData, ocDraw = O2D.drawImage;
+  const H = globalThis.HTMLCanvasElement, H2D = globalThis.CanvasRenderingContext2D;
+  const hGetContext = H && H.prototype.getContext, hPut = H2D && H2D.prototype.putImageData;
+  const createElement = H && Document.prototype.createElement;
+  // canvas cần nhiễu → không gian màu của nó.
+  const drawn = new WeakMap();
+  const LOW = 0xFFFEFEFE;
+
+  // out: w×h pixel tại (x,y). big: cùng vùng nới thêm 1 pixel mỗi phía. Trả true nếu có pixel nửa trong suốt bị đổi.
+  function perturb(out, big, x, y, w, h, cw, ch) {
+    const b = new Uint32Array(big.buffer, big.byteOffset, big.length >> 2), W = w + 2;
+    let soft = false;
+    for (let j = 0; j < h; j++) {
+      if (y + j < 1 || y + j >= ch - 1) continue;
+      for (let i = 0; i < w; i++) {
+        if (x + i < 1 || x + i >= cw - 1) continue;
+        const p = (j + 1) * W + i + 1, k = b[p] & LOW, alpha = b[p] >>> 24;
+        if (!alpha || k === (b[p - 1] & LOW) || k === (b[p + 1] & LOW) || k === (b[p - W] & LOW) || k === (b[p + W] & LOW)) continue;
+        let s = Math.imul(k ^ Math.imul(C.canvasNoise, 2654435761), 2246822519);
+        s = Math.imul(s ^ (s >>> 15), 3266489917); s = (s ^ (s >>> 16)) >>> 0;
+        if (s & 3) continue;
+        const o = (j * w + i) * 4 + ((s >>> 2) % 3);
+        out[o] = (out[o] & 254) | ((s >>> 8) & 1);
+        if (alpha < 255) soft = true;
+      }
+    }
+    return soft;
+  }
+  function noisyRead(read, ctx, cw, ch, x, y, w, h, settings) {
+    const img = read.call(ctx, x, y, w, h, settings);
+    if (!(img.data instanceof Uint8ClampedArray)) return img;
+    const big = read.call(ctx, x - 1, y - 1, w + 2, h + 2, settings);
+    if (!perturb(img.data, big.data, x, y, w, h, cw, ch)) return img;
+    // Pixel nửa trong suốt bị làm tròn khi ghi vào canvas; đi qua canvas để khớp với toDataURL.
+    const t = ocGetContext.call(new OC(w, h), '2d', { colorSpace: img.colorSpace });
+    ocPut.call(t, img, 0, 0);
+    return ocRead.call(t, 0, 0, w, h, settings);
+  }
+  // Bản sao đã có nhiễu của một canvas, null nếu canvas không cần nhiễu.
+  function noisyCopy(canvas, html) {
+    const w = canvas.width, h = canvas.height;
+    if (!drawn.has(canvas) || !w || !h) return null;
+    const opts = { colorSpace: drawn.get(canvas) };
+    const t = ocGetContext.call(new OC(w, h), '2d', opts);
+    ocDraw.call(t, canvas, 0, 0);
+    const img = noisyRead(ocRead, t, w, h, 0, 0, w, h);
+    const copy = html ? createElement.call(document, 'canvas') : new OC(w, h);
+    copy.width = w; copy.height = h;
+    (html ? hPut : ocPut).call((html ? hGetContext : ocGetContext).call(copy, '2d', opts), img, 0, 0);
+    return copy;
+  }
+
+  for (const P of [H2D && H2D.prototype, O2D]) {
+    if (!P) continue;
+    const mark = (ctx) => { if (!drawn.has(ctx.canvas)) drawn.set(ctx.canvas, ctx.getContextAttributes().colorSpace); };
+    for (const name of ['fillText', 'strokeText', 'fill', 'stroke']) {
+      method(P, name, (orig) => function () { const r = orig.apply(this, arguments); mark(this); return r; });
+    }
+    method(P, 'drawImage', (orig) => function (src) {
+      const r = orig.apply(this, arguments);
+      if (drawn.has(src)) mark(this);
+      return r;
+    });
+    method(P, 'getImageData', (orig) => function (x, y, w, h, settings) {
+      if (arguments.length < 4 || !drawn.has(this.canvas)) return orig.apply(this, arguments);
+      x |= 0; y |= 0; w |= 0; h |= 0;
+      if (w < 0) { x += w; w = -w; }
+      if (h < 0) { y += h; h = -h; }
+      return noisyRead(orig, this, this.canvas.width, this.canvas.height, x, y, w, h, settings);
+    });
+  }
+  for (const P of [H && H.prototype, OC.prototype]) {
+    if (!P) continue;
+    method(P, 'getContext', (orig) => function (type) {
+      const ctx = orig.apply(this, arguments);
+      if (ctx && /webgl/.test(type) && !drawn.has(this)) drawn.set(this, 'srgb');
+      return ctx;
+    });
+  }
+  if (H) for (const name of ['toDataURL', 'toBlob']) {
+    method(H.prototype, name, (orig) => function () { return orig.apply(noisyCopy(this, true) || this, arguments); });
+  }
+  method(OC.prototype, 'convertToBlob', (orig) => function () { return orig.apply(noisyCopy(this) || this, arguments); });
+  // Ảnh rời khỏi canvas mang sẵn nhiễu, vì sang trang khác hoặc worker khác thì không còn dấu để nhận ra.
+  method(OC.prototype, 'transferToImageBitmap', (orig) => function () {
+    const copy = noisyCopy(this);
+    const own = orig.call(this); // luôn gọi: canvas gốc phải bị làm trống như bản native
+    if (!copy) return own;
+    own.close();
+    return orig.call(copy);
+  });
+  // Trong worker hàm này nằm ở prototype của global chứ không ở chính global.
+  let scope = globalThis;
+  while (scope && !Object.prototype.hasOwnProperty.call(scope, 'createImageBitmap')) scope = Object.getPrototypeOf(scope);
+  method(scope, 'createImageBitmap', (orig) => function (src, ...rest) { return orig.call(this, noisyCopy(src) || src, ...rest); });
+
+  // readPixels: chỉ khung hình hiển thị. Framebuffer riêng thường chứa dữ liệu tính toán, không được đụng.
+  for (const G of [globalThis.WebGLRenderingContext, globalThis.WebGL2RenderingContext]) {
+    if (!G) continue;
+    const param = G.prototype.getParameter, v2 = G === globalThis.WebGL2RenderingContext;
+    method(G.prototype, 'readPixels', (orig) => function (x, y, w, h, fmt, type, out) {
+      orig.apply(this, arguments);
+      if (arguments.length !== 7 || fmt !== 0x1908 || type !== 0x1401 || !(out instanceof Uint8Array || out instanceof Uint8ClampedArray)) return;
+      if (!(w > 0 && h > 0) || out.length < w * h * 4 || param.call(this, v2 ? 0x8CAA : 0x8CA6)) return;
+      if (v2 && (param.call(this, 0x0D02) || param.call(this, 0x0D03) || param.call(this, 0x0D04))) return;
+      const big = new Uint8Array((w + 2) * (h + 2) * 4);
+      orig.call(this, x - 1, y - 1, w + 2, h + 2, fmt, type, big);
+      perturb(out, big, x, y, w, h, this.drawingBufferWidth, this.drawingBufferHeight);
+    });
+  }
 }
 `
 
@@ -255,9 +395,11 @@ if (window.ScreenOrientation) {
 for (const P of [window.WebGLRenderingContext, window.WebGL2RenderingContext]) {
   if (!P) continue;
   method(P.prototype, 'getParameter', (orig) => function (p) {
-    if (p === 0x9245) return C.webgl.vendor;
-    if (p === 0x9246) return C.webgl.renderer;
-    return orig.apply(this, arguments);
+    if (p !== 0x9245 && p !== 0x9246) return orig.apply(this, arguments);
+    // Chrome trả null khi trang chưa bật WEBGL_debug_renderer_info; vẫn trả tên GPU là lộ ngay
+    // (BrowserScan: "WebGL exception"). Profile cũ giữ cách cũ.
+    if (C.noise === 2 && orig.apply(this, arguments) === null) return null;
+    return p === 0x9245 ? C.webgl.vendor : C.webgl.renderer;
   });
 }
 
@@ -295,6 +437,8 @@ function noisyCopy(canvas) {
   origPutImageData.call(ctx, img, 0, 0);
   return tmp;
 }
+// Chỉ cho profile cũ; profile mới dùng khối CANVAS (chung cho trang và worker).
+if (C.noise !== 2) {
 method(CanvasRenderingContext2D.prototype, 'getImageData', (orig) => function () {
   const img = orig.apply(this, arguments);
   noisify(img.data);
@@ -308,9 +452,32 @@ method(HTMLCanvasElement.prototype, 'toBlob', (orig) => function () {
   const copy = noisyCopy(this);
   return orig.apply(copy || this, arguments);
 });
+}
 
-// --- Audio: nhiễu rất nhỏ, tất định, mỗi buffer chỉ một lần ---
-if (window.AudioBuffer) {
+// --- Audio ---
+if (C.noise === 2) {
+  // Profile mới: ghi nhiễu một lần vào âm thanh do OfflineAudioContext dựng ra (chỗ các máy thật khác nhau),
+  // nên getChannelData, copyFromChannel hay phát lại đều cho cùng mẫu. Buffer trang tự ghi thì không đụng:
+  // ghi vào rồi đọc ra khác đi là cách BrowserScan và CreepJS phát hiện. Nhân chứ không cộng để im lặng vẫn là 0.
+  if (window.OfflineAudioContext && window.OfflineAudioCompletionEvent) {
+    const read = AudioBuffer.prototype.getChannelData;
+    const baked = new WeakSet();
+    const bake = (buffer) => {
+      if (baked.has(buffer)) return buffer;
+      baked.add(buffer);
+      for (let c = 0; c < buffer.numberOfChannels; c++) {
+        const arr = read.call(buffer, c);
+        for (let i = 0; i < arr.length; i++) arr[i] *= C.audioGain;
+      }
+      return buffer;
+    };
+    method(OfflineAudioContext.prototype, 'startRendering', (orig) => function () { return orig.apply(this, arguments).then(bake); });
+    const d = Object.getOwnPropertyDescriptor(OfflineAudioCompletionEvent.prototype, 'renderedBuffer');
+    const g = mask(Object.getOwnPropertyDescriptor({ get renderedBuffer() { return bake(d.get.call(this)); } }, 'renderedBuffer').get, 'get renderedBuffer');
+    Object.defineProperty(OfflineAudioCompletionEvent.prototype, 'renderedBuffer', { get: g, set: d.set, enumerable: d.enumerable, configurable: true });
+  }
+} else if (window.AudioBuffer) {
+  // Profile cũ: nhiễu rất nhỏ, tất định, mỗi buffer chỉ một lần.
   const touched = new WeakSet();
   method(AudioBuffer.prototype, 'getChannelData', (orig) => function (channel) {
     const arr = orig.apply(this, arguments);
@@ -327,8 +494,11 @@ if (window.AudioBuffer) {
 }
 
 // --- WebGL Image: nhiễu readPixels (tất định theo seed, chỉ lật bit thấp vài byte) ---
+const arrayTag = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(Uint8Array.prototype), Symbol.toStringTag).get;
 function webglNoise(data) {
   if (!data || !data.length) return;
+  // Lật bit ép về số nguyên: 0.5 thành 1, làm hỏng dữ liệu tính toán của trang.
+  if (/^Float/.test(arrayTag.call(data))) return;
   let h = (C.canvasNoise * 40503) >>> 0;
   for (let i = 0; i < data.length; i += 131) h = Math.imul(h ^ data[i], 2246822519) >>> 0;
   let s = h || 1;
@@ -339,15 +509,16 @@ function webglNoise(data) {
   }
 }
 for (const P of [window.WebGLRenderingContext, window.WebGL2RenderingContext]) {
-  if (!P) continue;
+  if (!P || C.noise === 2) continue;
   method(P.prototype, 'readPixels', (orig) => function (x, y, w, h, fmt, type, pixels) {
     orig.apply(this, arguments);
     webglNoise(pixels);
   });
 }
 
-// --- ClientRects: lệch dưới một pixel, tất định theo seed (ổn định mỗi profile) ---
-{
+// --- ClientRects: chỉ profile cũ. Profile mới để giá trị thật: lệch một hàm thì mâu thuẫn với
+// getClientRects/Range/offsetLeft, và phần tử ở (0,0) mà báo 0.007 thì tự nó đã là dấu hiệu lộ. ---
+if (C.noise !== 2) {
   const DX = ((C.canvasNoise % 97) / 97) * 1e-2;
   const DY = ((C.canvasNoise % 89) / 89) * 1e-2;
   method(Element.prototype, 'getBoundingClientRect', (orig) => function () {
@@ -412,22 +583,22 @@ if (C.webrtc === 'disable') {
   const ocd = Object.getOwnPropertyDescriptor(RTCPeerConnection.prototype, 'onicecandidate');
   if (ocd && ocd.set) {
     const origSet = ocd.set;
-    const setter = mask(function (fn) {
+    const setter = mask(Object.getOwnPropertyDescriptor({ set onicecandidate(fn) {
       if (typeof fn === 'function') {
         const wrap = function (ev) { if (ev && ev.candidate && leaks(ev.candidate.candidate)) return; return fn.apply(this, arguments); };
         return origSet.call(this, wrap);
       }
       return origSet.call(this, fn);
-    }, 'set onicecandidate');
+    } }, 'onicecandidate').set, 'set onicecandidate');
     Object.defineProperty(RTCPeerConnection.prototype, 'onicecandidate', { get: ocd.get, set: setter, enumerable: ocd.enumerable, configurable: true });
   }
   for (const prop of ['localDescription', 'currentLocalDescription']) {
     const d = Object.getOwnPropertyDescriptor(RTCPeerConnection.prototype, prop);
     if (d && d.get) {
       const orig = d.get;
-      const g = mask(function () {
+      const g = mask(Object.getOwnPropertyDescriptor({ get [prop]() {
         try { const sd = orig.call(this); if (!sd) return sd; return { type: sd.type, sdp: stripSdp(sd.sdp), toJSON: sd.toJSON ? sd.toJSON.bind(sd) : undefined }; } catch (e) { return orig.call(this); }
-      }, 'get ' + prop);
+      } }, prop).get, 'get ' + prop);
       Object.defineProperty(RTCPeerConnection.prototype, prop, { get: g, set: d.set, enumerable: d.enumerable, configurable: true });
     }
   }

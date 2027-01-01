@@ -261,6 +261,21 @@ describe('profileService nhân bản & tạo hàng loạt (Phase 5)', () => {
 describe('profileService nâng kernel (Phase 4)', () => {
   afterEach(() => setSystemKernel(null))
 
+  it('profile có seed kiểu cũ: lưu và nâng kernel không chuyển sang cách áp nhiễu mới', () => {
+    setSystemKernel({ id: 'chrome-system', major: 999, buildId: '999.0.0.0', label: 'x', system: true, execPath: 'x', grease: MODERN_GREASE })
+    try {
+      const fp = svc.getFingerprint(svc.create({ name: 'nguồn' }).id)
+      delete fp.seed.noise
+      const p = svc.create({ name: 'cũ', fingerprint: fp })
+      expect(svc.getFingerprint(p.id)).toStrictEqual(fp)
+      svc.upgradeKernel(p.id, 'chrome-system')
+      expect(svc.getFingerprint(p.id).seed).not.toHaveProperty('noise')
+      expect(svc.getFingerprint(p.id).seed.canvasNoise).toBe(fp.seed.canvasNoise)
+    } finally {
+      setSystemKernel(null)
+    }
+  })
+
   it('nâng kernel đổi chromeMajor + UA, giữ nguyên thiết bị, ghi audit kernel_upgrade; chặn hạ cấp', () => {
     const p = svc.create({ name: 'K' })
     const before = svc.getFingerprint(p.id)

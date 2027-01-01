@@ -114,9 +114,9 @@ describe('stealth verify (kernel thật)', () => {
     const got = JSON.parse(probe)
 
     // WebGL trong Worker (OffscreenCanvas) phải khai GPU y như trang chính.
-    // Goi thang getParameter(0x9245/0x9246) de khong phu thuoc WEBGL_debug_renderer_info o headless.
+    // Phai bat WEBGL_debug_renderer_info truoc: nhu Chrome goc, chua bat thi getParameter tra null.
     const workerGl = await evaluate(`new Promise(function(res){
-      var code = "self.onmessage=function(){try{var c=new OffscreenCanvas(16,16);var g=c.getContext('webgl')||c.getContext('webgl2');postMessage(g?{vendor:g.getParameter(0x9245),renderer:g.getParameter(0x9246)}:{err:'no gl'});}catch(e){postMessage({err:String(e)});}};";
+      var code = "self.onmessage=function(){try{var c=new OffscreenCanvas(16,16);var g=c.getContext('webgl')||c.getContext('webgl2');if(g)g.getExtension('WEBGL_debug_renderer_info');postMessage(g?{vendor:g.getParameter(0x9245),renderer:g.getParameter(0x9246)}:{err:'no gl'});}catch(e){postMessage({err:String(e)});}};";
       var w = new Worker(URL.createObjectURL(new Blob([code],{type:'text/javascript'})));
       w.onmessage = function(ev){ res(JSON.stringify(ev.data)); };
       w.onerror = function(){ res(JSON.stringify({err:'worker onerror'})); };
