@@ -71,8 +71,7 @@ export async function checkForUpdatesNow(): Promise<'dev' | 'available' | 'lates
   if (!app.isPackaged) return 'dev'
   try {
     const r = await autoUpdater.checkForUpdates()
-    const latest = r?.updateInfo?.version
-    return latest && latest !== app.getVersion() ? 'available' : 'latest'
+    return r?.isUpdateAvailable ? 'available' : 'latest'
   } catch {
     return 'error'
   }
