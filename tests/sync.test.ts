@@ -275,6 +275,18 @@ describe('synchronizer', () => {
     for (const id of [A, B]) await eventually(async () => expect((await logs(id)).at(-1)).toBe('like'))
   }, 30_000)
 
+  it('trang chuyển đi quá nhanh làm mất cú bấm link: các cửa sổ kia vẫn tới đúng trang', async () => {
+    const service = sync as any
+    const onAction = service.onAction.bind(sync)
+    const lost = vi.spyOn(service, 'onAction').mockImplementation((...a: any[]) => {
+      if (a[3].a.t !== 'click') onAction(...a)
+    })
+    await click(button('Trang hai'))
+    for (const id of [A, B]) await eventually(async () => expect(await js(id, 'location.pathname')).toBe('/two'))
+    lost.mockRestore()
+    expect(sync.state()!.followers.map((f) => f.missed)).toEqual([0, 0])
+  })
+
   it('link chỉ có ở cửa sổ chính: cửa sổ kia tự mở trang đó, gõ tiếp vẫn khớp', async () => {
     const add = (html: string) => js(L, `document.querySelector('#top').insertAdjacentHTML('beforeend', ${JSON.stringify(html)})`)
     await add('<a id=own href="/rieng?id=5&fbclid=cua-L">Rieng</a>')

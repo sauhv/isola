@@ -33,6 +33,8 @@ const POPUP_MS = 2_000
 const TAB_CLOSE_DELAY_MS = 500
 /** Trang chuyển đi có thể được báo trước cả cú bấm gây ra nó: chờ cú bấm vào hàng trước. */
 const FOLLOW_DELAY_MS = 300
+/** Cú bấm gây ra lần chuyển trang phải nằm trong khoảng này. */
+const ACT_MS = 2_000
 const CMD_TIMEOUT_MS = 5_000
 const STOP_TIMEOUT_MS = 1_000
 
@@ -78,6 +80,7 @@ const isWeb = (url: string): boolean => /^https?:/.test(url)
 /** Trang nội bộ của Chrome mà mở ở cửa sổ khác là vô hại (chrome://quit, chrome://restart... thì không). */
 const isOpenable = (url: string): boolean =>
   isWeb(url) || /^chrome:\/\/(settings|history|downloads|bookmarks|extensions|version|password-manager)(\/|$)/.test(url)
+const isFollow = (a: Job['action']): boolean => a.t === 'nav' && a.kind.startsWith('follow')
 const noScheme = (url: string): string => url.replace(/^https?:/, '')
 
 interface LeaderTab {
@@ -93,6 +96,10 @@ interface LeaderTab {
   /** Lần gần nhất Chrome (không phải trang) chuyển trang và đã báo cho các cửa sổ kia. */
   navAt: number
   follow: ReturnType<typeof setTimeout> | null
+  /** Cú bấm hoặc phím Enter gần nhất đã nhận được từ trang. */
+  actedAt: number
+  /** Trang đang chuyển do bấm link hoặc gửi form. */
+  byUser: boolean
 }
 
 class SyncMiss extends Error {
@@ -326,7 +333,7 @@ export class SyncService extends EventEmitter {
 
   /** Gắn script ghi thao tác vào một tab của cửa sổ chính. */
   private async install(s: Session, sid: string, target: string, origin: LeaderTab['origin'], existing: boolean): Promise<void> {
-    const tab: LeaderTab = { target, script: null, asked: null, origin, navAt: 0, follow: null }
+    const tab: LeaderTab = { target, script: null, asked: null, origin, navAt: 0, follow: null, actedAt: 0, byUser: false }
     s.tabs.set(sid, tab)
     try {
       // Tab mới đang dừng chờ: lệnh này phải tới trước khi trang được chạy.
@@ -376,6 +383,8 @@ export class SyncService extends EventEmitter {
     if (this.session !== s) return
     // Enter ở ô tìm kiếm trang New Tab: lệnh chuyển trang tới trước cả phím, đừng nhấn lại Enter ở trang mới.
     if (action.t === 'key' && at <= (s.tabs.get(sid)?.navAt ?? 0)) return
+    const from = s.tabs.get(sid)
+    if (from && (action.t === 'click' || action.t === 'key')) from.actedAt = at
     if (action.t === 'focus') return s.mirror?.send({ t: 'page', focused: action.on })
     if (action.t === 'nav') {
       // Chuyển trang đã báo từ lúc bắt đầu (onNavigate); ở đây chỉ còn tab lạ vừa hiện ra.
@@ -409,12 +418,17 @@ export class SyncService extends EventEmitter {
   /**
    * Trang ở cửa sổ chính tự sang địa chỉ mới (bấm link, trang một-khung). Cửa sổ kia thường đã tự đi theo
    * nhờ cú bấm; cửa sổ nào trượt cú bấm đó thì mở thẳng địa chỉ, không thì mọi việc sau đều trượt.
+   * Trang chuyển đi quá nhanh thì cú bấm mất theo trang, không cửa sổ nào nhận được: tất cả phải tự mở.
    */
-  private follow(s: Session, tab: LeaderTab, url: string): void {
+  private follow(s: Session, tab: LeaderTab, url: string, byUser = false): void {
     if (tab.follow) clearTimeout(tab.follow)
     if (!isWeb(url)) return
+    tab.byUser ||= byUser
     tab.follow = setTimeout(() => {
-      if (this.session === s) this.broadcast(s, { tab: tab.target, action: { t: 'nav', url: cleanUrl(url), kind: 'follow' } })
+      const kind = tab.byUser && Date.now() - tab.actedAt > ACT_MS ? 'follow-all' : 'follow'
+      tab.byUser = false
+      tab.actedAt = 0
+      if (this.session === s) this.broadcast(s, { tab: tab.target, action: { t: 'nav', url: cleanUrl(url), kind } })
     }, FOLLOW_DELAY_MS)
   }
 
@@ -426,7 +440,7 @@ export class SyncService extends EventEmitter {
       else if (tab?.target === params.frameId && params.disposition === 'currentTab') {
         tab!.asked = params.url
         // Script tự chuyển trang (đăng nhập, xác minh) mang địa chỉ riêng của tài khoản: không chép.
-        if (params.reason === 'anchorClick' || params.reason === 'formSubmissionGet') this.follow(s, tab!, params.url)
+        if (params.reason === 'anchorClick' || params.reason === 'formSubmissionGet') this.follow(s, tab!, params.url, true)
       }
     } else if (method === 'Page.navigatedWithinDocument') {
       const tab = s.tabs.get(sid ?? '')
@@ -472,7 +486,7 @@ export class SyncService extends EventEmitter {
 
   private broadcast(s: Session, { tab, action }: Pick<Job, 'tab' | 'action'>): void {
     if (s.paused) return
-    const job: Job = { tab, action, ui: Date.now() - s.uiAt < UI_MS, typed: action.t === 'nav' && action.kind !== 'follow' && s.typed }
+    const job: Job = { tab, action, ui: Date.now() - s.uiAt < UI_MS, typed: action.t === 'nav' && !isFollow(action) && s.typed }
     if (job.typed) s.typed = false
     for (const f of s.followers.values()) {
       const last = f.queue.at(-1)
@@ -497,7 +511,7 @@ export class SyncService extends EventEmitter {
         await this.apply(s, f, job, failing ? LOCATE_AFTER_FAIL_MS : LOCATE_MS)
         if (QUIET.has(job.action.t)) continue
         failing = false
-        if (job.action.t === 'nav' && job.action.kind === 'follow') continue
+        if (isFollow(job.action)) continue
         f.lost.delete(job.tab)
         f.done++
       } catch (err) {
@@ -536,7 +550,7 @@ export class SyncService extends EventEmitter {
       return
     }
     const gen = s.gen
-    const target = await this.resolveTab(s, f, tab, action.t === 'nav' && action.kind === 'follow' ? 1_500 : action.t === 'nav' && ui ? (isWeb(action.url) ? UI_WAIT_MS : MENU_WAIT_MS) : action.t === 'nav' || QUIET.has(action.t) ? 0 : 3_000)
+    const target = await this.resolveTab(s, f, tab, isFollow(action) ? 1_500 : action.t === 'nav' && ui ? (isWeb(action.url) ? UI_WAIT_MS : MENU_WAIT_MS) : action.t === 'nav' || QUIET.has(action.t) ? 0 : 3_000)
     if (!target) {
       if (action.t !== 'nav' || !isOpenable(action.url)) throw new SyncMiss('tab')
       const created = await f.cdp.send<{ targetId: string }>('Target.createTarget', { url: action.url })
@@ -546,13 +560,14 @@ export class SyncService extends EventEmitter {
     const sid = this.sessionOf(f, target)!
     const send = <T>(method: string, params: object) => f.cdp.send<T>(method, params, sid, CMD_TIMEOUT_MS)
 
-    if (action.t === 'nav' && action.kind === 'follow') {
-      if (!f.lost.delete(tab)) return
+    if (action.t === 'nav' && isFollow(action)) {
+      const missed = f.lost.delete(tab)
+      if (!missed && action.kind === 'follow') return
       const { currentIndex, entries } = await send<{ currentIndex: number; entries: { url: string }[] }>('Page.getNavigationHistory', {})
       const now = entries[currentIndex]?.url ?? ''
       if (!isWeb(now) || cleanUrl(now) !== action.url) await this.navigate(s, f, tab, () => send('Page.navigate', { url: action.url }))
       // Đã tới đúng trang cửa sổ chính tới: cú bấm trượt coi như đã làm.
-      if (--f.missed === 0) f.lastError = null
+      if (missed && --f.missed === 0) f.lastError = null
       this.changed()
       return
     }
